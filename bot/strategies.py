@@ -126,6 +126,8 @@ class Ensemble:
         votes, reasons, total, wsum = {}, [], 0.0, 0.0
         for name, fn in ALL_STRATEGIES.items():
             w = self.weights.get(name, 1.0)
+            if w == 0:
+                continue          # disabled strategy: no vote, no reason
             # regime boosting: trend tools matter more in trends and vice versa
             if regime == "trend" and name in TREND_STRATEGIES:
                 w *= 1.5

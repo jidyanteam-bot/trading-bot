@@ -1,0 +1,70 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["mobile/**", ".github/workflows/android.yml"]
+
+permissions:
+  contents: write   # to publish the APK as a GitHub Release
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            git zip unzip autoconf automake libtool pkg-config cmake \
+            zlib1g-dev libncurses-dev libffi-dev libssl-dev build-essential
+
+      - name: Install buildozer
+        run: pip install buildozer==1.6.0 setuptools
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.buildozer
+          key: buildozer-sdk-${{ runner.os }}-v1
+
+      # buildozer 1.6 always picks the newest build-tools it sees listed, which can be a
+      # preview (e.g. 38.0.0rc2) that cannot be downloaded. Fetch the SDK first, then
+      # install a stable build-tools so the real build finds it.
+      - name: Android SDK
+        working-directory: mobile
+        run: |
+          yes | buildozer android debug || true
+          SDK=$HOME/.buildozer/android/platform/android-sdk
+          yes | $SDK/tools/bin/sdkmanager --sdk_root=$SDK "build-tools;34.0.0" "platforms;android-34"
+
+      - name: Build APK
+        working-directory: mobile
+        run: yes | buildozer -v android debug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TradingSignals-apk
+          path: mobile/bin/*.apk
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-build-${{ github.run_number }}
+          name: Trading Signals APK (build ${{ github.run_number }})
+          body: |
+            Android app built from commit ${{ github.sha }}.
+            Download the .apk below on your phone and open it (allow "Install unknown apps").
+          files: mobile/bin/*.apk
