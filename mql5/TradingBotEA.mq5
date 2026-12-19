@@ -12,7 +12,7 @@
 //+------------------------------------------------------------------+
 #property copyright "trading-bot"
 #property link      "https://github.com/jidyanteam-bot/trading-bot"
-#property version   "1.00"
+#property version   "1.10"
 #property description "Ensemble strategy EA with regime detection, HTF filter and ATR risk management."
 
 #include <Trade/Trade.mqh>
@@ -67,6 +67,27 @@ input double InpTrailAtrMult    = 1.0; // Trailing stop ATR x (0 = off)
 input double InpMaxDailyLossPct = 5.0; // Halt for the day after this % loss
 input int    InpMaxConsecLosses = 3;   // Pause after N losses in a row
 input int    InpMaxPositions    = 3;   // Max open positions (all symbols, this magic)
+input double InpCommissionPerLot = 0;  // Round-turn commission per lot, account currency (ECN)
+
+input group "=== Scalping mode ==="
+input bool            InpScalpMode         = false;      // Enable scalping mode
+input ENUM_TIMEFRAMES InpScalpTF           = PERIOD_M1;  // Scalp: working timeframe
+input ENUM_TIMEFRAMES InpScalpHTF          = PERIOD_M15; // Scalp: higher timeframe
+input int             InpScalpEmaFast      = 5;          // Scalp: EMA fast
+input int             InpScalpEmaSlow      = 13;         // Scalp: EMA slow
+input int             InpScalpStPeriod     = 7;          // Scalp: Supertrend period
+input double          InpScalpStMult       = 2.0;        // Scalp: Supertrend multiplier
+input double          InpScalpAtrSlMult    = 1.0;        // Scalp: stop loss = ATR x
+input double          InpScalpRR           = 1.5;        // Scalp: take profit = stop distance x
+input double          InpScalpTrailAtr     = 0.7;        // Scalp: trailing stop ATR x (0 = off)
+input int             InpScalpMaxSpreadPts = 15;         // Scalp: max spread in points
+input double          InpMaxSpreadAtrPct   = 15;         // Scalp: max spread as % of ATR (0 = off)
+input bool            InpSessionFilter     = true;       // Scalp: trade only inside session hours
+input int             InpSessionStart      = 8;          // Scalp: session start hour (server time)
+input int             InpSessionEnd        = 20;         // Scalp: session end hour (server time)
+input double          InpBreakevenR        = 0.6;        // Scalp: move SL to entry at this x SL distance (0 = off)
+input int             InpBreakevenLockPts  = 2;          // Scalp: points locked beyond entry
+input int             InpMaxBarsInTrade    = 15;         // Scalp: close trade after N bars (0 = off)
 
 //==================================================================== types
 #define BARS     400
@@ -94,6 +115,11 @@ struct Signal
 
 //==================================================================== globals
 CTrade   trade;
+// effective parameters (standard inputs, or scalping inputs when InpScalpMode)
+ENUM_TIMEFRAMES g_tf, g_htf;
+int      g_emaFastP, g_emaSlowP, g_stPeriodP, g_maxSpreadP;
+double   g_stMultP, g_atrSlMultP, g_rrP, g_trailP;
+double   g_lastAtr   = 0;
 datetime g_lastBar   = 0;
 int      g_day       = -1;
 double   g_dayEquity = 0;
@@ -181,7 +207,7 @@ double StochD(int i) { return (StochK(i) + StochK(i - 1) + StochK(i - 2)) / 3.0;
 bool Compute()
   {
    ArraySetAsSeries(g_r, false);
-   int n = CopyRates(_Symbol, InpTF, 1, BARS, g_r);   // closed bars only, oldest first
+   int n = CopyRates(_Symbol, g_tf, 1, BARS, g_r);   // closed bars only, oldest first
    if(n < BARS)
       return false;
 
@@ -218,8 +244,8 @@ bool Compute()
         }
      }
 
-   EMA(g_close, n, InpEmaFast, g_emaF);
-   EMA(g_close, n, InpEmaSlow, g_emaS);
+   EMA(g_close, n, g_emaFastP, g_emaF);
+   EMA(g_close, n, g_emaSlowP, g_emaS);
    EMA(g_close, n, InpEmaTrend, g_emaT);
    EMA(g_obv, n, 20, g_obvEma);
 
@@ -251,8 +277,8 @@ bool Compute()
       dx[i] = (pdi + mdi) > 0 ? 100 * MathAbs(pdi - mdi) / (pdi + mdi) : 0;
      }
    RMA(dx, n, InpAtrPeriod, g_adx);
-   RMA(tr, n, InpStPeriod, atrSt);
-   SupertrendDir(g_r, atrSt, n, InpStMult, g_stDir);
+   RMA(tr, n, g_stPeriodP, atrSt);
+   SupertrendDir(g_r, atrSt, n, g_stMultP, g_stDir);
    return true;
   }
 
@@ -391,18 +417,18 @@ int HtfBias()
   {
    MqlRates h[];
    ArraySetAsSeries(h, false);
-   int n = CopyRates(_Symbol, InpHTF, 1, HTF_BARS, h);
+   int n = CopyRates(_Symbol, g_htf, 1, HTF_BARS, h);
    if(n < 100)
       return 0;
    double c[], ef[], es[], tr[], at[], dir[];
    ArrayResize(c, n);
    for(int i = 0; i < n; i++)
       c[i] = h[i].close;
-   EMA(c, n, InpEmaFast, ef);
-   EMA(c, n, InpEmaSlow, es);
+   EMA(c, n, g_emaFastP, ef);
+   EMA(c, n, g_emaSlowP, es);
    TrueRange(h, n, tr);
-   RMA(tr, n, InpStPeriod, at);
-   SupertrendDir(h, at, n, InpStMult, dir);
+   RMA(tr, n, g_stPeriodP, at);
+   SupertrendDir(h, at, n, g_stMultP, dir);
    int k = n - 1;
    if(ef[k] > es[k] && dir[k] > 0) return 1;
    if(ef[k] < es[k] && dir[k] < 0) return -1;
@@ -491,16 +517,33 @@ int CountPositions(bool thisSymbolOnly)
    return c;
   }
 
-bool CanTrade(string &why)
+bool InSession()
+  {
+   MqlDateTime dt;
+   TimeToStruct(TimeCurrent(), dt);
+   if(InpSessionStart <= InpSessionEnd)
+      return dt.hour >= InpSessionStart && dt.hour < InpSessionEnd;
+   return dt.hour >= InpSessionStart || dt.hour < InpSessionEnd;   // overnight session
+  }
+
+bool CanTrade(string &why, double atr)
   {
    if(CountPositions(false) >= InpMaxPositions) { why = "max open positions"; return false; }
    if(g_dayEquity > 0 && AccountInfoDouble(ACCOUNT_EQUITY) <= g_dayEquity * (1 - InpMaxDailyLossPct / 100))
      { why = "daily loss limit hit"; return false; }
    if(g_streak >= InpMaxConsecLosses) { why = StringFormat("%d losses in a row", g_streak); return false; }
-   if(InpMaxSpreadPts > 0 && SymbolInfoInteger(_Symbol, SYMBOL_SPREAD) > InpMaxSpreadPts)
+   if(g_maxSpreadP > 0 && SymbolInfoInteger(_Symbol, SYMBOL_SPREAD) > g_maxSpreadP)
      { why = "spread too wide"; return false; }
    if(!TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) || !MQLInfoInteger(MQL_TRADE_ALLOWED))
      { why = "algo trading disabled in terminal"; return false; }
+   if(InpScalpMode)
+     {
+      if(InpSessionFilter && !InSession())
+        { why = "outside session hours"; return false; }
+      double spread = (double)SymbolInfoInteger(_Symbol, SYMBOL_SPREAD) * _Point;
+      if(InpMaxSpreadAtrPct > 0 && atr > 0 && spread > atr * InpMaxSpreadAtrPct / 100.0)
+        { why = StringFormat("spread is %.0f%% of ATR", 100.0 * spread / atr); return false; }
+     }
    return true;
   }
 
@@ -513,7 +556,7 @@ double LotsForRisk(double slDist)
       tickValue = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_VALUE);
    if(tickSize <= 0 || tickValue <= 0 || slDist <= 0)
       return 0;
-   double lossPerLot = slDist / tickSize * tickValue;
+   double lossPerLot = slDist / tickSize * tickValue + InpCommissionPerLot;
    double step = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP);
    double vmin = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN);
    double vmax = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MAX);
@@ -529,6 +572,8 @@ void Notify(string msg)
    if(InpAlerts) Alert(msg);
    if(InpPush)   SendNotification(msg);
   }
+
+void Trail(ulong ticket, int dir, double sl, double tp, double atr);   // defined below
 
 void ManagePosition(const Signal &s)
   {
@@ -549,23 +594,79 @@ void ManagePosition(const Signal &s)
             Notify(StringFormat("%s: closed on opposite signal", _Symbol));
          continue;
         }
-      if(InpTrailAtrMult <= 0)
+      if(!InpScalpMode)              // scalping mode trails on every tick instead
+         Trail(ticket, dir, sl, tp, s.atr);
+     }
+  }
+
+double MinStopDist()
+  {
+   return (double)(SymbolInfoInteger(_Symbol, SYMBOL_TRADE_STOPS_LEVEL) + 1) * _Point;
+  }
+
+void Trail(ulong ticket, int dir, double sl, double tp, double atr)
+  {
+   if(g_trailP <= 0 || atr <= 0)
+      return;
+   double d = MathMax(g_trailP * atr, MinStopDist());
+   if(dir > 0)
+     {
+      double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+      double nsl = NormalizeDouble(bid - d, _Digits);
+      if(nsl > sl + _Point)
+         trade.PositionModify(ticket, nsl, tp);
+     }
+   else
+     {
+      double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+      double nsl = NormalizeDouble(ask + d, _Digits);
+      if(sl == 0 || nsl < sl - _Point)
+         trade.PositionModify(ticket, nsl, tp);
+     }
+  }
+
+// Scalping: runs on every tick — time exit, breakeven, trailing stop.
+void ManageTick()
+  {
+   if(g_lastAtr <= 0)
+      return;
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+     {
+      ulong ticket = PositionGetTicket(i);
+      if(ticket == 0) continue;
+      if((ulong)PositionGetInteger(POSITION_MAGIC) != InpMagic || PositionGetString(POSITION_SYMBOL) != _Symbol)
          continue;
-      double d = InpTrailAtrMult * s.atr;
-      if(dir > 0)
+      int    dir   = (PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY) ? 1 : -1;
+      double open  = PositionGetDouble(POSITION_PRICE_OPEN);
+      double sl    = PositionGetDouble(POSITION_SL);
+      double tp    = PositionGetDouble(POSITION_TP);
+      double price = dir > 0 ? SymbolInfoDouble(_Symbol, SYMBOL_BID) : SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+
+      // 1) time exit: a scalp that has not worked within N bars is closed
+      datetime opened = (datetime)PositionGetInteger(POSITION_TIME);
+      if(InpMaxBarsInTrade > 0 && TimeCurrent() - opened >= (long)InpMaxBarsInTrade * PeriodSeconds(g_tf))
         {
-         double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
-         double nsl = NormalizeDouble(bid - d, _Digits);
-         if(nsl > sl + _Point && nsl < bid)
-            trade.PositionModify(ticket, nsl, tp);
+         if(trade.PositionClose(ticket))
+            Notify(StringFormat("%s: closed after %d bars (time exit)", _Symbol, InpMaxBarsInTrade));
+         continue;
         }
-      else
+
+      // 2) breakeven: once in profit by BreakevenR x stop distance, lock entry + a few points
+      if(InpBreakevenR > 0)
         {
-         double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
-         double nsl = NormalizeDouble(ask + d, _Digits);
-         if((sl == 0 || nsl < sl - _Point) && nsl > ask)
-            trade.PositionModify(ticket, nsl, tp);
+         double trigger = InpBreakevenR * g_atrSlMultP * g_lastAtr;
+         double be      = NormalizeDouble(open + dir * InpBreakevenLockPts * _Point, _Digits);
+         bool   needed  = dir > 0 ? (sl < be) : (sl == 0 || sl > be);
+         bool   room    = dir * (price - be) >= MinStopDist();
+         if(needed && room && dir * (price - open) >= trigger && trade.PositionModify(ticket, be, tp))
+           {
+            sl = be;
+            Print(_Symbol, ": stop moved to breakeven");
+           }
         }
+
+      // 3) trailing stop
+      Trail(ticket, dir, sl, tp, g_lastAtr);
      }
   }
 
@@ -579,12 +680,12 @@ void TryOpen(const Signal &s)
    if(!InpTradeEnabled)
       return;
    string why;
-   if(!CanTrade(why))
+   if(!CanTrade(why, s.atr))
      {
       Print(_Symbol, " ", side, " skipped: ", why);
       return;
      }
-   double slDist  = InpAtrSlMult * s.atr;
+   double slDist  = g_atrSlMultP * s.atr;
    double minDist = (double)SymbolInfoInteger(_Symbol, SYMBOL_TRADE_STOPS_LEVEL) * _Point;
    slDist = MathMax(slDist, minDist + 2 * _Point);
    double lots = LotsForRisk(slDist);
@@ -599,14 +700,14 @@ void TryOpen(const Signal &s)
       double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
       ok = trade.Buy(lots, _Symbol, 0,
                      NormalizeDouble(ask - slDist, _Digits),
-                     NormalizeDouble(ask + InpRR * slDist, _Digits), "ensemble");
+                     NormalizeDouble(ask + g_rrP * slDist, _Digits), "ensemble");
      }
    else
      {
       double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
       ok = trade.Sell(lots, _Symbol, 0,
                       NormalizeDouble(bid + slDist, _Digits),
-                      NormalizeDouble(bid - InpRR * slDist, _Digits), "ensemble");
+                      NormalizeDouble(bid - g_rrP * slDist, _Digits), "ensemble");
      }
    if(!ok)
       Print(_Symbol, " order failed: ", trade.ResultRetcode(), " ", trade.ResultRetcodeDescription());
@@ -615,18 +716,36 @@ void TryOpen(const Signal &s)
 void ShowPanel(const Signal &s)
   {
    string side = s.side > 0 ? "BUY" : (s.side < 0 ? "SELL" : "HOLD");
-   Comment(StringFormat("TradingBotEA  |  %s %s\n"
+   Comment(StringFormat("TradingBotEA  |  %s %s  |  %s\n"
                         "Signal: %s   Score: %+.2f   Confidence: %.1f%%\n"
                         "Regime: %s   ATR: %s\n"
                         "Day P/L: %.2f   Loss streak: %d / %d\n"
                         "Trading: %s\n%s",
-                        _Symbol, EnumToString(InpTF), side, s.score, s.confidence,
+                        _Symbol, EnumToString(g_tf),
+                        InpScalpMode ? (InpSessionFilter && !InSession() ? "SCALP (outside session)" : "SCALP") : "STANDARD",
+                        side, s.score, s.confidence,
                         s.trend ? "TREND" : "RANGE", DoubleToString(s.atr, _Digits),
                         AccountInfoDouble(ACCOUNT_EQUITY) - g_dayEquity, g_streak, InpMaxConsecLosses,
                         InpTradeEnabled ? "ON" : "SIGNALS ONLY", s.reasons));
   }
 
 //==================================================================== events
+void ApplyMode()
+  {
+   g_tf = InpTF;              g_htf = InpHTF;
+   g_emaFastP = InpEmaFast;   g_emaSlowP = InpEmaSlow;
+   g_stPeriodP = InpStPeriod; g_stMultP = InpStMult;
+   g_atrSlMultP = InpAtrSlMult; g_rrP = InpRR;
+   g_trailP = InpTrailAtrMult;  g_maxSpreadP = InpMaxSpreadPts;
+   if(!InpScalpMode)
+      return;
+   g_tf = InpScalpTF;              g_htf = InpScalpHTF;
+   g_emaFastP = InpScalpEmaFast;   g_emaSlowP = InpScalpEmaSlow;
+   g_stPeriodP = InpScalpStPeriod; g_stMultP = InpScalpStMult;
+   g_atrSlMultP = InpScalpAtrSlMult; g_rrP = InpScalpRR;
+   g_trailP = InpScalpTrailAtr;      g_maxSpreadP = InpScalpMaxSpreadPts;
+  }
+
 int OnInit()
   {
    if(InpThreshold <= 0 || InpRiskPct <= 0 || InpRiskPct > 10)
@@ -638,6 +757,15 @@ int OnInit()
    g_weights[2] = W_Supertrend; g_weights[3] = W_Ichimoku;
    g_weights[4] = W_VolumeFlow; g_weights[5] = W_Rsi;
    g_weights[6] = W_Bollinger;  g_weights[7] = W_Stochastic;
+   ApplyMode();
+   if(InpScalpMode)
+     {
+      g_weights[3] = 0;               // Ichimoku is too slow for scalping
+      if(PeriodSeconds(g_tf) > PeriodSeconds(PERIOD_M5))
+         Print("Warning: scalping mode is meant for M1-M5; current scalp timeframe is ", EnumToString(g_tf));
+      if(InpCommissionPerLot == 0)
+         Print("Note: set InpCommissionPerLot if your account charges commission (ECN) — sizing ignores it otherwise");
+     }
    trade.SetExpertMagicNumber(InpMagic);
    trade.SetTypeFillingBySymbol(_Symbol);
    trade.SetDeviationInPoints(20);
@@ -653,13 +781,16 @@ void OnDeinit(const int reason)
 void OnTick()
   {
    RollDay();
-   datetime t = iTime(_Symbol, InpTF, 0);
+   if(InpScalpMode)
+      ManageTick();
+   datetime t = iTime(_Symbol, g_tf, 0);
    if(t == 0 || t == g_lastBar)
       return;                         // act once per closed bar
    Signal s;
    if(!Evaluate(s))
       return;                         // history not loaded yet; retry next tick
    g_lastBar = t;
+   g_lastAtr = s.atr;
    ManagePosition(s);
    if(CountPositions(true) == 0)
       TryOpen(s);
