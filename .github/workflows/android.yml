@@ -29,7 +29,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            git zip unzip autoconf automake libtool pkg-config cmake \
+            git zip unzip autoconf automake libtool libltdl-dev pkg-config cmake \
             zlib1g-dev libncurses-dev libffi-dev libssl-dev build-essential
 
       - name: Install buildozer
