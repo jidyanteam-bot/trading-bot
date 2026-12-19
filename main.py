@@ -4,6 +4,7 @@
   python main.py pocket             # Pocket Option CALL/PUT signals
   python main.py backtest           # backtest on Binance history (or --synthetic)
   python main.py scan               # one-shot analysis of every symbol
+  add --scalp to any command to use scalping mode (see config.yaml → scalping)
 """
 from __future__ import annotations
 
@@ -16,8 +17,9 @@ import time
 import yaml
 
 from bot.backtest import backtest_binary, backtest_spot
-from bot.data import CCXTFeed, YFinanceFeed, synthetic
+from bot.data import CCXTFeed, YFinanceFeed, public_binance, synthetic
 from bot.indicators import add_all
+from bot.modes import apply_mode
 from bot.notifier import Notifier
 from bot.risk import RiskManager
 from bot.strategies import Ensemble, higher_tf_bias
@@ -56,22 +58,27 @@ def sleep(seconds):
 def run_binance(cfg):
     from bot.exchanges.binance import BinanceTrader
     b = cfg["binance"]
-    trader = BinanceTrader(b["mode"], b.get("fee", 0.001), b.get("paper_balance", 1000))
+    trader = BinanceTrader(b["mode"], b.get("fee", 0.001), b.get("paper_balance", 1000), b.get("data_host"))
     feed, rm, note = CCXTFeed(trader.ex), RiskManager(**cfg["risk"]), Notifier(cfg.get("notify", {}))
-    note.send(f"Binance bot started — mode={b['mode']} symbols={b['symbols']}")
+    rules, tf_sec = cfg["scalp_rules"], trader.ex.parse_timeframe(b["timeframe"])
+    note.send(f"Binance bot started — {b['mode']} / {cfg['mode']} mode, {b['timeframe']}, symbols={b['symbols']}")
     while RUNNING:
         prices = {}
         for sym in b["symbols"]:
             try:
                 sig, df = analyse(feed, sym, cfg, b["timeframe"], b.get("higher_timeframe"))
                 last = df.iloc[-1]
-                price = float(trader.ex.fetch_ticker(sym)["last"])
+                ticker = trader.ex.fetch_ticker(sym)
+                price = float(ticker["last"])
                 prices[sym] = price
                 pos = trader.positions.get(sym)
                 if pos:
+                    pos.stop = rules.breakeven_stop("BUY", pos.entry, pos.stop, price, pos.stop_dist)
                     pos.stop = rm.trail("BUY", pos.stop, price, last.atr)
+                    bars_open = int((time.time() - pos.opened) // tf_sec)
                     why = ("stop" if price <= pos.stop else "target" if price >= pos.target
-                           else "sell signal" if sig.side == "SELL" else None)
+                           else "sell signal" if sig.side == "SELL"
+                           else "time exit" if rules.time_exit(bars_open) else None)
                     if why:
                         pnl = trader.close(sym, price, why)
                         rm.record(pnl)
@@ -87,6 +94,11 @@ def run_binance(cfg):
                     log.info("%s BUY skipped: %s", sym, why)
                     continue
                 stop, target = rm.levels("BUY", price, sig.atr)
+                ok, why = rules.check_entry(price, target, sig.atr, trader.fee,
+                                            ticker.get("bid"), ticker.get("ask"))
+                if not ok:
+                    log.info("%s BUY skipped (scalp): %s", sym, why)
+                    continue
                 qty = rm.position_size(eq, price, stop)
                 if trader.open_long(sym, qty, price, stop, target):
                     note.send(f"BUY {sym} @ {price:.4f}\nSL {stop:.4f} TP {target:.4f}\n"
@@ -99,13 +111,12 @@ def run_binance(cfg):
 
 # ------------------------------------------------------------- Pocket Option
 def run_pocket(cfg):
-    import ccxt
     from bot.exchanges.pocket import PocketSignals
-    p = cfg["pocket"]
-    feeds = {"binance": CCXTFeed(ccxt.binance({"enableRateLimit": True})), "yahoo": YFinanceFeed()}
+    p, rules = cfg["pocket"], cfg["scalp_rules"]
+    feeds = {"binance": CCXTFeed(public_binance(cfg["binance"].get("data_host"))), "yahoo": YFinanceFeed()}
     eng = PocketSignals(p.get("payout", 0.85), p.get("expiry_candles", 3))
     rm, note = RiskManager(**cfg["risk"]), Notifier(cfg.get("notify", {}))
-    note.send(f"Pocket signal engine started — assets={[a['symbol'] for a in p['assets']]} "
+    note.send(f"Pocket signal engine started ({cfg['mode']} mode, {p['timeframe']}) — assets={[a['symbol'] for a in p['assets']]} "
               f"(break-even win rate {100 * eng.breakeven_winrate:.1f}%)")
     while RUNNING:
         for a in p["assets"]:
@@ -116,6 +127,9 @@ def run_pocket(cfg):
                     rm.record(s.stake * eng.payout if s.result == "WIN" else -s.stake)
                     note.send(f"{s.result}: {s.asset} {s.direction} | stats {eng.stats()}")
                 if sig.side == "HOLD" or eng.has_open(name):
+                    continue
+                if not rules.in_session():
+                    log.info("%s signal skipped: outside scalping session hours", name)
                     continue
                 ok, why = rm.can_trade(p.get("balance", 100), len(eng.open))
                 if not ok:
@@ -135,19 +149,19 @@ def run_backtest(cfg, args):
     if args.synthetic:
         df = synthetic(3000)
     else:
-        import ccxt
-        ex = ccxt.binance({"enableRateLimit": True})
+        ex = public_binance(cfg["binance"].get("data_host"))
         since = ex.milliseconds() - args.days * 86_400_000
         df = CCXTFeed(ex).history(args.symbol, args.timeframe, since, max_bars=20_000)
-    print(f"bars: {len(df)}  {df.index[0]} → {df.index[-1]}")
-    print("SPOT  :", backtest_spot(df, cfg))
+    print(f"mode: {cfg['mode']}  bars: {len(df)}  {df.index[0]} → {df.index[-1]}")
+    print("SPOT  :", backtest_spot(df, cfg, fee=cfg["binance"].get("fee", 0.001)))
     print("BINARY:", backtest_binary(df, cfg, cfg["pocket"].get("payout", 0.85),
                                      cfg["pocket"].get("expiry_candles", 3)))
 
 
 def run_scan(cfg):
-    import ccxt
-    feed, b = CCXTFeed(ccxt.binance({"enableRateLimit": True})), cfg["binance"]
+    b = cfg["binance"]
+    feed = CCXTFeed(public_binance(b.get("data_host")))
+    print(f"mode: {cfg['mode']}  timeframe: {b['timeframe']}")
     for sym in b["symbols"]:
         sig, _ = analyse(feed, sym, cfg, b["timeframe"], b.get("higher_timeframe"))
         print(f"{sym:10s} {sig.side:4s} score={sig.score:+.2f} conf={sig.confidence:5.1f}% "
@@ -159,12 +173,14 @@ def main():
     ap.add_argument("command", choices=["binance", "pocket", "backtest", "scan"])
     ap.add_argument("--config", default="config.yaml")
     ap.add_argument("--symbol", default="BTC/USDT")
-    ap.add_argument("--timeframe", default="15m")
+    ap.add_argument("--timeframe", default=None, help="default: from config / mode")
     ap.add_argument("--days", type=int, default=90)
     ap.add_argument("--synthetic", action="store_true", help="offline data for backtest")
+    ap.add_argument("--scalp", action="store_true", help="scalping mode (overrides config)")
     args = ap.parse_args()
     with open(args.config) as f:
-        cfg = yaml.safe_load(f)
+        cfg = apply_mode(yaml.safe_load(f), True if args.scalp else None)
+    args.timeframe = args.timeframe or cfg["binance"]["timeframe"]
     if args.command == "binance" and cfg["binance"]["mode"] == "live":
         log.warning("LIVE MODE — real money. Ctrl+C within 10s to abort.")
         sleep(10)

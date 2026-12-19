@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import logging
 import os
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
 
 import ccxt
 
@@ -18,15 +19,21 @@ class Position:
     entry: float
     stop: float
     target: float
+    stop_dist: float = 0.0          # initial stop distance (for breakeven)
+    opened: float = field(default_factory=time.time)
 
 
-def make_exchange(mode: str) -> ccxt.binance:
+def make_exchange(mode: str, data_host: str | None = None) -> ccxt.binance:
+    if mode == "paper":                      # paper needs public data only
+        from ..data import public_binance
+        return public_binance(data_host)
     ex = ccxt.binance({
         "apiKey": os.getenv("BINANCE_API_KEY", ""),
         "secret": os.getenv("BINANCE_API_SECRET", ""),
         "enableRateLimit": True,
         "options": {"defaultType": "spot"},
     })
+    ex.session.trust_env = True
     if mode == "testnet":
         ex.set_sandbox_mode(True)
     return ex
@@ -36,11 +43,12 @@ class BinanceTrader:
     """Long-only spot trading (SELL signals close longs; spot cannot short).
     Stops/targets are managed by the bot each cycle; keep it running."""
 
-    def __init__(self, mode: str, fee: float = 0.001, paper_balance: float = 1000.0):
+    def __init__(self, mode: str, fee: float = 0.001, paper_balance: float = 1000.0,
+                 data_host: str | None = None):
         assert mode in ("paper", "testnet", "live")
         self.mode = mode
         self.fee = fee
-        self.ex = make_exchange(mode)
+        self.ex = make_exchange(mode, data_host)
         self.ex.load_markets()
         self.paper_cash = paper_balance
         self.positions: dict[str, Position] = {}
@@ -77,7 +85,7 @@ class BinanceTrader:
             o = self.ex.create_market_buy_order(symbol, qty)
             price = float(o.get("average") or price)
             qty = float(o.get("filled") or qty)
-        self.positions[symbol] = Position(symbol, "BUY", qty, price, stop, target)
+        self.positions[symbol] = Position(symbol, "BUY", qty, price, stop, target, abs(price - stop))
         return self.positions[symbol]
 
     def close(self, symbol: str, price: float, reason: str) -> float:

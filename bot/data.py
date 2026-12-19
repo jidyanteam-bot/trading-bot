@@ -13,6 +13,18 @@ def to_frame(rows: list[list]) -> pd.DataFrame:
     return df.set_index("timestamp").astype(float)
 
 
+def public_binance(data_host: str | None = None):
+    """ccxt Binance client for public market data (no API key).
+    `data_host` (e.g. data-api.binance.vision) swaps the public REST host."""
+    import ccxt
+    ex = ccxt.binance({"enableRateLimit": True,
+                       "options": {"defaultType": "spot", "fetchMarkets": {"types": ["spot"]}}})
+    ex.session.trust_env = True   # honour HTTPS_PROXY / REQUESTS_CA_BUNDLE
+    if data_host:
+        ex.urls["api"]["public"] = f"https://{data_host}/api/v3"
+    return ex
+
+
 class CCXTFeed:
     """OHLCV from any ccxt exchange (Binance by default). Public data needs no key."""
 

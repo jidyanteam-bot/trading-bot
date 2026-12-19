@@ -61,3 +61,44 @@ def test_backtests_run():
     df = synthetic(2000)
     assert "trades" in backtest_spot(df, CFG)
     assert "trades" in backtest_binary(df, CFG)
+
+
+# ---------------- scalping mode ----------------
+import datetime as dt  # noqa: E402
+
+from bot.modes import ScalpRules, apply_mode  # noqa: E402
+
+
+def test_apply_mode_merges_overrides():
+    std, sc = apply_mode(CFG, False), apply_mode(CFG, True)
+    assert std["mode"] == "standard" and not std["scalp_rules"].enabled
+    assert sc["mode"] == "scalp" and sc["scalp_rules"].enabled
+    assert sc["binance"]["timeframe"] == "1m" and sc["indicators"]["ema_fast"] == 5
+    assert sc["strategy"]["weights"]["ichimoku"] == 0.0
+    assert sc["strategy"]["weights"]["macd"] == CFG["strategy"]["weights"]["macd"]  # kept
+    assert sc["binance"]["symbols"] == CFG["binance"]["symbols"]                    # kept
+    assert CFG["binance"]["timeframe"] == "15m"                                     # not mutated
+
+
+def test_scalp_entry_filters():
+    r = ScalpRules(enabled=True, session_start_utc=7, session_end_utc=21)
+    utc = dt.timezone.utc
+    assert r.in_session(dt.datetime(2026, 1, 1, 10, tzinfo=utc))
+    assert not r.in_session(dt.datetime(2026, 1, 1, 3, tzinfo=utc))
+    assert r.spread_ok(100.0, 100.01, atr=1.0) and not r.spread_ok(100.0, 100.5, atr=1.0)
+    assert r.fee_ok(100, 101, fee=0.001) and not r.fee_ok(100, 100.3, fee=0.001)
+    assert ScalpRules(enabled=False).check_entry(100, 100.01, 1, 0.001, when=dt.datetime(2026, 1, 1, 3, tzinfo=utc))[0]
+
+
+def test_breakeven_and_time_exit():
+    r = ScalpRules(enabled=True, breakeven_r=0.5, breakeven_lock_pct=0.0, max_bars_in_trade=10)
+    assert r.breakeven_stop("BUY", 100, 98, 100.5, stop_dist=2) == 98     # not yet
+    assert r.breakeven_stop("BUY", 100, 98, 101.0, stop_dist=2) == 100    # moved
+    assert r.breakeven_stop("BUY", 100, 100.5, 101.0, stop_dist=2) == 100.5  # never loosens
+    assert r.time_exit(10) and not r.time_exit(9)
+    assert not ScalpRules(enabled=False).time_exit(99)
+
+
+def test_scalp_backtest_runs():
+    res = backtest_spot(synthetic(2000), apply_mode(CFG, True))
+    assert "trades" in res

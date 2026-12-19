@@ -10,6 +10,10 @@ binance:
   poll_seconds: 60
   fee: 0.001
   paper_balance: 1000
+  # مصدر بيانات السوق العامة (أسعار وشموع). data-api.binance.vision هو المسار الرسمي
+  # لبيانات Binance العامة ويعمل في بعض المناطق التي يُحجب فيها api.binance.com.
+  # اتركه فارغاً لاستخدام api.binance.com. التداول الفعلي يستخدم دائماً api.binance.com.
+  data_host: data-api.binance.vision
 
 pocket:
   timeframe: 1m
@@ -55,6 +59,25 @@ risk:
   max_consecutive_losses: 3
   max_open_positions: 3
   trailing_atr_mult: 1.0
+
+# ===================== وضع السكالبينج =====================
+# فعّله هنا أو بإضافة --scalp إلى الأمر:  python main.py binance --scalp
+scalping:
+  enabled: false
+  overrides:                 # تُدمج فوق الإعدادات العادية عند التفعيل
+    binance: {timeframe: 1m, higher_timeframe: 15m, poll_seconds: 10}
+    pocket:  {timeframe: 1m, higher_timeframe: 5m, expiry_candles: 2, poll_seconds: 10}
+    indicators: {ema_fast: 5, ema_slow: 13, st_period: 7, st_mult: 2.0}
+    strategy: {weights: {ichimoku: 0.0}}     # Ichimoku بطيء على السكالبينج
+    risk: {atr_sl_mult: 1.0, rr_ratio: 1.5, trailing_atr_mult: 0.7}
+  rules:
+    session_start_utc: 7       # التداول فقط من 07:00
+    session_end_utc: 21        # إلى 21:00 بتوقيت UTC (لندن + نيويورك)
+    max_spread_atr_pct: 15     # لا دخول إذا تجاوز السبريد 15% من ATR
+    breakeven_r: 0.6           # نقل الوقف إلى الدخول عند ربح 0.6 من مسافة الوقف
+    breakeven_lock_pct: 0.0005 # يقفل 0.05% فوق الدخول لتغطية العمولة
+    max_bars_in_trade: 15      # إغلاق الصفقة بعد 15 شمعة
+    min_target_fee_multiple: 3 # الهدف يجب أن يساوي 3 أضعاف العمولة ذهاباً وإياباً على الأقل
 
 notify:
   telegram_token: ""   # الأفضل عبر متغير البيئة TELEGRAM_BOT_TOKEN

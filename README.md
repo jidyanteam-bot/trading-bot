@@ -39,6 +39,20 @@ python main.py binance
 python main.py pocket
 ```
 
+## وضع السكالبينج (Python)
+أضف `--scalp` إلى أي أمر، أو اجعل `scalping.enabled: true` في `config.yaml`:
+```bash
+python main.py binance --scalp
+python main.py pocket --scalp
+python main.py backtest --scalp --symbol BTC/USDT --days 14
+```
+عند التفعيل تُدمج إعدادات `scalping.overrides` فوق الإعدادات العادية: إطار 1m، و EMA 5/13، و Supertrend 7/2، ووقف 1.0 × ATR، وهدف 1.5×، وتعطيل Ichimoku، وتحديث كل 10 ثوانٍ. وتعمل قواعد `scalping.rules`:
+- **فلتر الجلسات:** 07:00 إلى 21:00 بتوقيت UTC.
+- **فلتر السبريد:** لا دخول إذا تجاوز السبريد 15% من ATR.
+- **فلتر العمولة:** لا دخول إذا كان الهدف أقل من 3 أضعاف عمولة الدخول والخروج. على Binance بعمولة 0.1% لكل جهة يرفض هذا الفلتر معظم صفقات الدقيقة الواحدة، لأنها لا تغطي العمولة. خفّض العمولة (مثلاً بالدفع بـ BNB) أو استخدم إطار 5m.
+- **نقل الوقف إلى الدخول** عند ربح 0.6 من مسافة الوقف.
+- **خروج زمني** بعد 15 شمعة.
+
 ## المفاتيح (لا تضعها في الملفات)
 ```bash
 export BINANCE_API_KEY="..."
