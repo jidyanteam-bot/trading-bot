@@ -1,0 +1,61 @@
+# ===================== إعدادات البوت =====================
+# المفاتيح السرية لا توضع هنا — ضعها في متغيرات البيئة:
+#   BINANCE_API_KEY, BINANCE_API_SECRET, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
+
+binance:
+  mode: paper            # paper (محاكاة) | testnet (شبكة تجريبية) | live (أموال حقيقية)
+  symbols: [BTC/USDT, ETH/USDT, SOL/USDT, BNB/USDT]
+  timeframe: 15m
+  higher_timeframe: 1h   # تأكيد الاتجاه من إطار زمني أعلى (احذفه لتعطيله)
+  poll_seconds: 60
+  fee: 0.001
+  paper_balance: 1000
+
+pocket:
+  timeframe: 1m
+  higher_timeframe: 5m
+  expiry_candles: 3      # مدة الصفقة = 3 شموع (3 دقائق على 1m)
+  payout: 0.85           # نسبة العائد في المنصة (85%)
+  balance: 100           # رصيدك لحساب حجم الصفقة المقترح
+  poll_seconds: 30
+  assets:
+    - {symbol: BTC/USDT, label: "BTC/USD", source: binance}
+    - {symbol: ETH/USDT, label: "ETH/USD", source: binance}
+    - {symbol: "EURUSD=X", label: "EUR/USD", source: yahoo}   # يتطلب pip install yfinance
+
+indicators:
+  ema_fast: 9
+  ema_slow: 21
+  ema_trend: 200
+  rsi_period: 14
+  atr_period: 14
+  st_period: 10
+  st_mult: 3.0
+
+strategy:
+  threshold: 0.35        # أدنى درجة إجماع لإطلاق إشارة (0..1)
+  min_confidence: 60     # أدنى نسبة ثقة %
+  adx_trend: 22          # ADX فوق هذا = سوق اتجاهي، تحته = سوق عرضي
+  trend_filter: true     # منع الصفقات المعاكسة لـ EMA200 في الأسواق الاتجاهية
+  weights:               # أوزان الاستراتيجيات
+    ema_cross: 1.0
+    macd: 1.0
+    supertrend: 1.2
+    ichimoku: 0.8
+    volume_flow: 0.8
+    rsi_reversion: 1.0
+    bollinger: 1.0
+    stochastic: 0.8
+
+risk:
+  risk_per_trade: 0.01         # 1% من الرصيد لكل صفقة
+  atr_sl_mult: 1.5
+  rr_ratio: 2.0
+  max_daily_loss: 0.05         # إيقاف التداول عند خسارة 5% في اليوم
+  max_consecutive_losses: 3
+  max_open_positions: 3
+  trailing_atr_mult: 1.0
+
+notify:
+  telegram_token: ""   # الأفضل عبر متغير البيئة TELEGRAM_BOT_TOKEN
+  telegram_chat_id: ""

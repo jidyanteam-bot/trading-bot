@@ -1,0 +1,7 @@
+ccxt>=4.3
+pandas>=2.0
+numpy>=1.26
+pyyaml>=6.0
+requests>=2.31
+yfinance>=0.2  # optional: forex assets for Pocket signals
+pytest>=8
