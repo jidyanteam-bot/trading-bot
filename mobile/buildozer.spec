@@ -15,7 +15,8 @@ fullscreen = 0
 android.permissions = INTERNET, ACCESS_NETWORK_STATE, POST_NOTIFICATIONS
 android.api = 34
 android.minapi = 24
-android.archs = arm64-v8a, armeabi-v7a
+# 64-bit ARM covers virtually every Android phone since ~2017
+android.archs = arm64-v8a
 android.accept_sdk_license = True
 android.allow_backup = True
 
