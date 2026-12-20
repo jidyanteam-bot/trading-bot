@@ -56,7 +56,10 @@ jobs:
 
       - name: Build APK
         working-directory: mobile
-        run: yes | buildozer -v android debug
+        run: |
+          # the pip venv is recreated each build; a cached one can be half-upgraded
+          rm -rf .buildozer/android/platform/build-*/build/venv .buildozer/android/platform/build-*/build/python-installs
+          yes | buildozer -v android debug
 
       - uses: actions/cache/save@v4
         if: always()
