@@ -35,14 +35,12 @@ jobs:
       - name: Install buildozer
         run: pip install buildozer==1.6.0 setuptools
 
-      # keep the SDK/NDK and compiled recipes between runs (saved even if a build fails)
+      # cache only the Android SDK/NDK; the app build itself always starts clean
       - uses: actions/cache/restore@v4
         with:
-          path: |
-            ~/.buildozer
-            mobile/.buildozer
-          key: buildozer-${{ runner.os }}-${{ github.run_id }}
-          restore-keys: buildozer-${{ runner.os }}-
+          path: ~/.buildozer
+          key: android-sdk-${{ runner.os }}-v2-${{ github.run_id }}
+          restore-keys: android-sdk-${{ runner.os }}-v2-
 
       # buildozer 1.6 always picks the newest build-tools it sees listed, which can be a
       # preview (e.g. 38.0.0rc2) that cannot be downloaded. Fetch the SDK first, then
@@ -57,17 +55,13 @@ jobs:
       - name: Build APK
         working-directory: mobile
         run: |
-          # the pip venv is recreated each build; a cached one can be half-upgraded
-          rm -rf .buildozer/android/platform/build-*/build/venv .buildozer/android/platform/build-*/build/python-installs
           yes | buildozer -v android debug
 
       - uses: actions/cache/save@v4
         if: always()
         with:
-          path: |
-            ~/.buildozer
-            mobile/.buildozer
-          key: buildozer-${{ runner.os }}-${{ github.run_id }}
+          path: ~/.buildozer
+          key: android-sdk-${{ runner.os }}-v2-${{ github.run_id }}
 
       - uses: actions/upload-artifact@v4
         with:
