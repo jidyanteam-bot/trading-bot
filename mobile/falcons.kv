@@ -486,6 +486,41 @@
         size_hint_y: None
         height: dp(16)
 
+# ============================================================== launch screen
+# Same artwork as Android's presplash (presplash.png, FIT_CENTER on #030A1C), so the
+# hand-over from Android to the app is invisible; then it zooms and fades away.
+<Splash@FloatLayout>:
+    zoom: 1.0
+    canvas.before:
+        Color:
+            rgba: 3/255., 10/255., 28/255., 1
+        Rectangle:
+            pos: self.pos
+            size: self.size
+    Image:
+        source: 'presplash.png'
+        fit_mode: 'contain'
+        size_hint: root.zoom, root.zoom
+        pos_hint: {'center_x': .5, 'center_y': .5}
+    Widget:
+        # slim loading shimmer under the wordmark
+        size_hint: None, None
+        size: dp(120), dp(3)
+        pos_hint: {'center_x': .5, 'center_y': .2}
+        canvas:
+            Color:
+                rgba: 1, 1, 1, 0.10
+            RoundedRectangle:
+                pos: self.pos
+                size: self.size
+                radius: [dp(2)]
+            Color:
+                rgba: 0.35, 0.6, 1, 0.9
+            RoundedRectangle:
+                pos: self.x + (self.width - dp(36)) * app.pulse, self.y
+                size: dp(36), self.height
+                radius: [dp(2)]
+
 # ============================================================== root
 BoxLayout:
     orientation: 'vertical'

@@ -19,6 +19,7 @@ from kivy.properties import (BooleanProperty, DictProperty, ListProperty, Numeri
                              StringProperty)
 from kivy.storage.jsonstore import JsonStore
 from kivy.uix.boxlayout import BoxLayout
+from kivy.uix.floatlayout import FloatLayout
 
 import engine
 import lab
@@ -167,9 +168,15 @@ class SignalsApp(App):
         self.models, self.last_sides, self.results = {}, {}, []
         self._event = None
         self._chart_busy = False
-        root = Builder.load_file(os.path.join(HERE, "falcons.kv"))
-        self.sm = root.ids.sm
-        self.chart = root.ids.chart
+        self.ui = Builder.load_file(os.path.join(HERE, "falcons.kv"))
+        self.sm = self.ui.ids.sm
+        self.chart = self.ui.ids.chart
+        root = FloatLayout()
+        root.add_widget(self.ui)
+        self._splash = Factory.Splash()
+        root.add_widget(self._splash)
+        self._t0 = time.time()
+        Clock.schedule_once(lambda dt: self.hide_splash(), 6)          # never longer than this
         self._update_stats()
         self._robot_ui()
         Clock.schedule_once(lambda dt: self._first_run(), 0.3)
@@ -184,10 +191,30 @@ class SignalsApp(App):
         self.refresh()
         self._poll_state(force=True)
 
+    def hide_splash(self):
+        """Fade the launch screen away once the first data is on screen (min 0.9 s, so it never flickers)."""
+        sp = self._splash
+        if sp is None or getattr(sp, "_leaving", False):
+            return
+        wait = 0.9 - (time.time() - self._t0)
+        if wait > 0:
+            Clock.schedule_once(lambda dt: self.hide_splash(), wait)
+            return
+        sp._leaving = True
+
+        def gone(*_):
+            if sp.parent:
+                sp.parent.remove_widget(sp)
+            self._splash = None
+            if not self.store.exists("accepted"):
+                self._show_disclaimer()
+        Animation(zoom=1.08, d=0.5, t="out_quad").start(sp)
+        anim = Animation(opacity=0, d=0.5, t="in_quad")
+        anim.bind(on_complete=gone)
+        anim.start(sp)
+
     def _first_run(self):
         self._ask_notification_permission()
-        if not self.store.exists("accepted"):
-            self._show_disclaimer()
         self.refresh()
         self._reschedule()
         self._poll_state(force=True)
@@ -238,7 +265,7 @@ class SignalsApp(App):
             self.market = m
             self._save_ui()
             self.results = []
-            self.root.ids.cards.clear_widgets()
+            self.ui.ids.cards.clear_widgets()
             self._update_stats()
             self.status = "Loading…"
             self.refresh()
@@ -297,6 +324,7 @@ class SignalsApp(App):
 
     def _done(self, market, mode, results, alerts):
         self.busy = False
+        self.hide_splash()
         if market != self.market or mode != self.mode:
             self.refresh()
             return
@@ -317,7 +345,7 @@ class SignalsApp(App):
                 self._notify(title, msg)
 
     def _render(self):
-        box = self.root.ids.cards
+        box = self.ui.ids.cards
         box.clear_widgets()
         for s in self.results:
             c = SignalCard(symbol=s["symbol"], name=label_of(s["symbol"]) if label_of(s["symbol"]) != s["symbol"] else "")
@@ -564,10 +592,6 @@ class SignalsApp(App):
     # ================================================================ CHART
     def open_chart(self, symbol):
         self.c_symbol, self.c_symbol_label = symbol, label_of(symbol)
-        self.root.ids.nav_chart.state = "down"
-        for b in self.root.ids.nav_chart.get_widgets("nav"):
-            if b is not self.root.ids.nav_chart:
-                b.state = "normal"
         self.go("chart")
 
     def set_chart_tf(self, tf):
@@ -791,7 +815,7 @@ class SignalsApp(App):
             if robot_runner.is_active(self.state):
                 robot_runner.push_command(self.data_dir, "settings", settings=dict(self.settings))
             pop.dismiss()
-            self.root.ids.cards.clear_widgets()
+            self.ui.ids.cards.clear_widgets()
             self._update_stats()
             self.refresh()
 
