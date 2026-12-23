@@ -1,0 +1,988 @@
+#:kivy 2.3.0
+#:import dp kivy.metrics.dp
+#:import I theme.ICONS
+#:import brand_gradient widgets.brand_gradient
+
+# ============================================================== base text
+<TLabel@Label>:
+    color: app.t['text']
+
+<Txt@TLabel>:
+    size_hint_y: None
+    text_size: self.width, None
+    height: self.texture_size[1]
+    halign: 'left'
+    markup: True
+    font_size: '14sp'
+    line_height: 1.15
+
+<Muted@Txt>:
+    color: app.t['muted']
+    font_size: '12.5sp'
+
+<Overline@Txt>:
+    color: app.t['muted']
+    font_size: '11sp'
+    bold: True
+
+<H1@TLabel>:
+    font_size: '24sp'
+    bold: True
+    size_hint_y: None
+    height: dp(34)
+    text_size: self.size
+    halign: 'left'
+    valign: 'middle'
+
+<H2@Txt>:
+    font_size: '15.5sp'
+    bold: True
+
+<Icon@TLabel>:
+    font_name: 'Icons'
+    font_size: '22sp'
+    size_hint: None, None
+    size: dp(26), dp(26)
+    halign: 'center'
+    valign: 'middle'
+    text_size: self.size
+
+# ============================================================== surfaces
+<Card@BoxLayout>:
+    orientation: 'vertical'
+    size_hint_y: None
+    height: self.minimum_height
+    padding: dp(16)
+    spacing: dp(10)
+    canvas.before:
+        Color:
+            rgba: app.t['surface']
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(18)]
+        Color:
+            rgba: app.t['border']
+        Line:
+            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(18))
+            width: dp(1)
+
+<BrandCard@BoxLayout>:
+    size_hint_y: None
+    padding: dp(18)
+    canvas.before:
+        Color:
+            rgba: 1, 1, 1, 1
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(20)]
+            texture: brand_gradient()
+
+<Divider@Widget>:
+    size_hint_y: None
+    height: dp(1)
+    canvas:
+        Color:
+            rgba: app.t['border']
+        Rectangle:
+            pos: self.pos
+            size: self.size
+
+# ============================================================== controls
+<PrimaryButton@Button>:
+    tint: app.t['accent']
+    background_normal: ''
+    background_down: ''
+    background_color: 0, 0, 0, 0
+    color: app.t['on_accent']
+    bold: True
+    font_size: '15sp'
+    size_hint_y: None
+    height: dp(52)
+    canvas.before:
+        Color:
+            rgba: list(self.tint or (0, 0, 0, 0))[:3] + [(list(self.tint or (0, 0, 0, 0)) + [1])[3] * (0.78 if self.state == 'down' else 1)]
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(14)]
+
+<DangerButton@PrimaryButton>:
+    tint: app.t['red']
+
+<SecondaryButton@Button>:
+    background_normal: ''
+    background_down: ''
+    background_color: 0, 0, 0, 0
+    color: app.t['text']
+    bold: True
+    font_size: '14sp'
+    size_hint_y: None
+    height: dp(52)
+    canvas.before:
+        Color:
+            rgba: app.t['border'] if self.state == 'down' else app.t['surface2']
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(14)]
+
+<IconButton@ButtonBehavior+Label>:
+    font_name: 'Icons'
+    font_size: '22sp'
+    color: app.t['text']
+    size_hint: None, None
+    size: dp(42), dp(42)
+    canvas.before:
+        Color:
+            rgba: app.t['border'] if self.state == 'down' else app.t['surface2']
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(13)]
+
+<Segmented@BoxLayout>:
+    size_hint_y: None
+    height: dp(46)
+    padding: dp(4)
+    spacing: dp(4)
+    canvas.before:
+        Color:
+            rgba: app.t['surface2']
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(15)]
+
+<Seg@ToggleButton>:
+    background_normal: ''
+    background_down: ''
+    background_color: 0, 0, 0, 0
+    allow_no_selection: False
+    color: app.t['on_accent'] if self.state == 'down' else app.t['muted']
+    bold: self.state == 'down'
+    font_size: '13.5sp'
+    canvas.before:
+        Color:
+            rgba: app.t['accent'] if self.state == 'down' else (0, 0, 0, 0)
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(11)]
+
+<Input@TextInput>:
+    multiline: False
+    write_tab: False
+    font_size: '15sp'
+    size_hint_y: None
+    height: dp(48)
+    padding: [dp(14), (self.height - self.line_height) / 2]
+    background_normal: ''
+    background_active: ''
+    background_color: 0, 0, 0, 0
+    foreground_color: app.t['text']
+    hint_text_color: app.t['faint']
+    cursor_color: app.t['accent']
+    selection_color: app.t['accent_soft']
+    canvas.before:
+        Color:
+            rgba: app.t['input']
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(12)]
+        Color:
+            rgba: app.t['accent'] if self.focus else app.t['border']
+        Line:
+            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(12))
+            width: dp(1.3) if self.focus else dp(1)
+        # Kivy draws the cursor and sets the text colour at the end of canvas.before:
+        # our background covers both, so redraw the cursor and restore the text colour.
+        Color:
+            rgba: (self.cursor_color if self.focus and not self._cursor_blink and int(self.x + self.padding[0]) <= self._cursor_visual_pos[0] <= int(self.x + self.width - self.padding[2]) else (0, 0, 0, 0))
+        Rectangle:
+            pos: self._cursor_visual_pos
+            size: self.cursor_width, -self._cursor_visual_height
+        Color:
+            rgba: self.disabled_foreground_color if self.disabled else (self.hint_text_color if not self.text else self.foreground_color)
+    on_text: if not self.focus: self.cursor = (0, 0)
+    on_size: if not self.focus: self.cursor = (0, 0); self.scroll_x = 0
+
+<Field@BoxLayout>:
+    label: ''
+    value: ''
+    hint: ''
+    orientation: 'vertical'
+    size_hint_y: None
+    height: self.minimum_height
+    spacing: dp(6)
+    Overline:
+        text: root.label
+    Input:
+        text: root.value
+        hint_text: root.hint
+        on_text: root.value = self.text
+
+<RowButton@ButtonBehavior+BoxLayout>:
+    title: ''
+    value: ''
+    icon: I['tune']
+    size_hint_y: None
+    height: dp(62)
+    padding: dp(14), 0
+    spacing: dp(12)
+    canvas.before:
+        Color:
+            rgba: app.t['border'] if self.state == 'down' else app.t['surface2']
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(14)]
+    Icon:
+        text: root.icon
+        color: app.t['accent']
+        pos_hint: {'center_y': .5}
+    BoxLayout:
+        orientation: 'vertical'
+        padding: 0, dp(10)
+        Label:
+            text: root.title
+            color: app.t['muted']
+            font_size: '11.5sp'
+            text_size: self.size
+            halign: 'left'
+            valign: 'bottom'
+        TLabel:
+            text: root.value
+            bold: True
+            font_size: '14.5sp'
+            text_size: self.size
+            halign: 'left'
+            valign: 'top'
+            shorten: True
+            shorten_from: 'right'
+    Icon:
+        text: I['chevron']
+        color: app.t['faint']
+        pos_hint: {'center_y': .5}
+
+<DetailRow@BoxLayout>:
+    k: ''
+    v: ''
+    size_hint_y: None
+    height: dp(30)
+    Label:
+        text: root.k
+        color: app.t['muted']
+        font_size: '13sp'
+        text_size: self.size
+        halign: 'left'
+        valign: 'middle'
+    TLabel:
+        text: root.v
+        bold: True
+        font_size: '13sp'
+        text_size: self.size
+        halign: 'right'
+        valign: 'middle'
+        markup: True
+
+<ListItem@ButtonBehavior+BoxLayout>:
+    title: ''
+    subtitle: ''
+    selected: False
+    orientation: 'vertical'
+    size_hint_y: None
+    height: self.minimum_height
+    padding: dp(14), dp(12)
+    spacing: dp(3)
+    canvas.before:
+        Color:
+            rgba: app.t['accent_soft'] if self.selected else (app.t['border'] if self.state == 'down' else app.t['surface2'])
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(14)]
+        Color:
+            rgba: app.t['accent'] if self.selected else (0, 0, 0, 0)
+        Line:
+            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(14))
+            width: dp(1.2)
+    Txt:
+        text: root.title
+        bold: True
+        font_size: '14.5sp'
+        color: app.t['accent'] if root.selected else app.t['text']
+    Muted:
+        text: app.th(root.subtitle, app.t)
+        opacity: 1 if root.subtitle else 0
+
+<ThemedPopup@Popup>:
+    background: ''
+    background_color: 0, 0, 0, 0
+    overlay_color: 0, 0, 0, 0
+    title_color: app.t['text']
+    title_size: '17sp'
+    title_font: 'MontserratSemi'
+    separator_color: app.t['border']
+    separator_height: dp(1)
+    canvas.before:
+        # dim the screen behind, then the card — both before the content (Kivy's own overlay is off)
+        Color:
+            rgba: 0, 0, 0, 0.55 * self._anim_alpha
+        Rectangle:
+            size: self._window.size if self._window else (0, 0)
+        Color:
+            rgba: app.t['surface'][:3] + [self._anim_alpha]
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(22)]
+
+# ============================================================== signal card
+<SignalCard>:
+    orientation: 'vertical'
+    size_hint_y: None
+    height: self.minimum_height
+    padding: dp(16), dp(14)
+    spacing: dp(8)
+    fg: {'buy': app.t['green'], 'sell': app.t['red'], 'warn': app.t['amber'], 'error': app.t['red']}.get(self.kind, app.t['muted'])
+    soft: {'buy': app.t['green_soft'], 'sell': app.t['red_soft'], 'warn': app.t['amber_soft'], 'error': app.t['red_soft']}.get(self.kind, app.t['surface2'])
+    canvas.before:
+        Color:
+            rgba: app.t['surface']
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(18)]
+        Color:
+            rgba: app.t['border']
+        Line:
+            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(18))
+            width: dp(1)
+    BoxLayout:
+        size_hint_y: None
+        height: dp(40)
+        spacing: dp(10)
+        BoxLayout:
+            orientation: 'vertical'
+            TLabel:
+                text: root.symbol
+                bold: True
+                font_size: '16.5sp'
+                text_size: self.size
+                halign: 'left'
+                valign: 'bottom'
+            Label:
+                text: root.name
+                color: app.t['muted']
+                font_size: '11.5sp'
+                text_size: self.size
+                halign: 'left'
+                valign: 'top'
+        BoxLayout:
+            size_hint: None, None
+            size: dp(122), dp(34)
+            pos_hint: {'center_y': .5}
+            padding: dp(10), 0
+            spacing: dp(4)
+            canvas.before:
+                Color:
+                    rgba: root.soft
+                RoundedRectangle:
+                    pos: self.pos
+                    size: self.size
+                    radius: [dp(10)]
+            Icon:
+                text: {'buy': I['up'], 'sell': I['down'], 'warn': I['warning'], 'error': I['warning']}.get(root.kind, I['schedule'])
+                color: root.fg
+                font_size: '18sp'
+                size: dp(20), dp(34)
+            Label:
+                text: root.side
+                bold: True
+                color: root.fg
+                font_size: '12.5sp'
+                text_size: self.size
+                halign: 'center'
+                valign: 'middle'
+                shorten: True
+    BoxLayout:
+        size_hint_y: None
+        height: dp(30)
+        TLabel:
+            text: root.price
+            bold: True
+            font_size: '20sp'
+            text_size: self.size
+            halign: 'left'
+            valign: 'middle'
+        TLabel:
+            text: app.th('[color=@muted]confidence[/color]  [b]%s%%[/b]' % root.conf_text, app.t)
+            markup: True
+            font_size: '13sp'
+            text_size: self.size
+            halign: 'right'
+            valign: 'middle'
+    Widget:
+        size_hint_y: None
+        height: dp(6)
+        canvas:
+            Color:
+                rgba: app.t['track']
+            RoundedRectangle:
+                pos: self.pos
+                size: self.size
+                radius: [dp(3)]
+            Color:
+                rgba: root.fg
+            RoundedRectangle:
+                pos: self.pos
+                size: max(self.height, self.width * root.conf / 100.0), self.height
+                radius: [dp(3)]
+    Txt:
+        text: app.th(root.line1, app.t)
+        font_size: '13sp'
+    Muted:
+        text: app.th(root.reasons, app.t)
+        font_size: '11.5sp'
+        color: app.t['faint']
+
+# ============================================================== nav
+<NavItem@ToggleButtonBehavior+BoxLayout>:
+    icon: ''
+    label: ''
+    screen: ''
+    group: 'nav'
+    allow_no_selection: False
+    orientation: 'vertical'
+    padding: 0, dp(8), 0, dp(6)
+    spacing: dp(2)
+    on_release: app.go(self.screen)
+    RelativeLayout:
+        size_hint_y: None
+        height: dp(30)
+        Widget:
+            size_hint: None, None
+            size: dp(58), dp(30)
+            pos_hint: {'center_x': .5, 'center_y': .5}
+            canvas:
+                Color:
+                    rgba: app.t['accent_soft'] if root.state == 'down' else (0, 0, 0, 0)
+                RoundedRectangle:
+                    pos: self.pos
+                    size: self.size
+                    radius: [dp(15)]
+        Icon:
+            text: root.icon
+            color: app.t['accent'] if root.state == 'down' else app.t['muted']
+            pos_hint: {'center_x': .5, 'center_y': .5}
+    Label:
+        text: root.label
+        font_size: '11sp'
+        bold: root.state == 'down'
+        color: app.t['text'] if root.state == 'down' else app.t['muted']
+        size_hint_y: None
+        height: dp(16)
+
+# ============================================================== root
+BoxLayout:
+    orientation: 'vertical'
+    canvas.before:
+        Color:
+            rgba: app.t['bg']
+        Rectangle:
+            pos: self.pos
+            size: self.size
+
+    # ---------------------------------------------------------- app bar
+    BoxLayout:
+        size_hint_y: None
+        height: dp(64)
+        padding: dp(16), dp(10), dp(12), dp(10)
+        spacing: dp(10)
+        Image:
+            source: 'assets/badge.png'
+            size_hint: None, None
+            size: dp(42), dp(42)
+            pos_hint: {'center_y': .5}
+            fit_mode: 'contain'
+        BoxLayout:
+            orientation: 'vertical'
+            TLabel:
+                text: 'TRADE [b]FALCONS[/b]'
+                markup: True
+                font_size: '17sp'
+                text_size: self.size
+                halign: 'left'
+                valign: 'bottom'
+            Label:
+                text: 'SMART  TRADING'
+                color: app.t['muted']
+                font_size: '9sp'
+                text_size: self.size
+                halign: 'left'
+                valign: 'top'
+        IconButton:
+            text: I['dark'] if app.theme_name == 'dark' else I['light']
+            pos_hint: {'center_y': .5}
+            on_release: app.toggle_theme()
+        IconButton:
+            text: I['settings']
+            pos_hint: {'center_y': .5}
+            on_release: app.open_settings_popup()
+
+    # thin animated progress line while loading
+    Widget:
+        size_hint_y: None
+        height: dp(2)
+        canvas:
+            Color:
+                rgba: app.t['accent'] if app.busy else (0, 0, 0, 0)
+            Rectangle:
+                pos: self.x + self.width * app.pulse * 0.7, self.y
+                size: self.width * 0.3, self.height
+
+    ScreenManager:
+        id: sm
+
+        # ====================================================== SIGNALS
+        Screen:
+            name: 'signals'
+            BoxLayout:
+                orientation: 'vertical'
+                padding: dp(16), dp(8), dp(16), dp(8)
+                spacing: dp(12)
+                BoxLayout:
+                    size_hint_y: None
+                    height: dp(42)
+                    H1:
+                        text: 'Signals'
+                    IconButton:
+                        text: I['refresh']
+                        on_release: app.refresh()
+                Segmented:
+                    Seg:
+                        text: 'Binance'
+                        group: 'market'
+                        state: 'down' if app.market == 'binance' else 'normal'
+                        on_release: app.set_market('binance')
+                    Seg:
+                        text: 'Pocket Option'
+                        group: 'market'
+                        state: 'down' if app.market == 'pocket' else 'normal'
+                        on_release: app.set_market('pocket')
+                Segmented:
+                    Seg:
+                        text: 'Standard'
+                        group: 'mode'
+                        state: 'down' if app.mode == 'standard' else 'normal'
+                        on_release: app.set_mode('standard')
+                    Seg:
+                        text: 'Scalping'
+                        group: 'mode'
+                        state: 'down' if app.mode == 'scalp' else 'normal'
+                        on_release: app.set_mode('scalp')
+                Muted:
+                    text: app.th(app.status, app.t)
+                ScrollView:
+                    do_scroll_x: False
+                    bar_width: dp(3)
+                    bar_color: app.t['faint']
+                    bar_inactive_color: app.t['border']
+                    BoxLayout:
+                        id: cards
+                        orientation: 'vertical'
+                        size_hint_y: None
+                        height: self.minimum_height
+                        spacing: dp(12)
+                        padding: 0, 0, 0, dp(8)
+                Card:
+                    padding: dp(14), dp(12)
+                    Txt:
+                        text: app.th(app.stats_text, app.t)
+                        font_size: '12.5sp'
+
+        # ====================================================== ROBOT
+        Screen:
+            name: 'robot'
+            ScrollView:
+                do_scroll_x: False
+                bar_width: dp(3)
+                bar_color: app.t['faint']
+                BoxLayout:
+                    orientation: 'vertical'
+                    size_hint_y: None
+                    height: self.minimum_height
+                    padding: dp(16), dp(8), dp(16), dp(20)
+                    spacing: dp(14)
+                    H1:
+                        text: 'Demo robot'
+
+                    BrandCard:
+                        height: dp(132)
+                        BoxLayout:
+                            orientation: 'vertical'
+                            Label:
+                                text: 'VIRTUAL DEMO BALANCE'
+                                color: 1, 1, 1, 0.72
+                                bold: True
+                                font_size: '10.5sp'
+                                text_size: self.size
+                                halign: 'left'
+                                valign: 'middle'
+                                size_hint_y: None
+                                height: dp(22)
+                            Label:
+                                text: '$' + app.r_balance
+                                color: 1, 1, 1, 1
+                                bold: True
+                                font_size: '31sp'
+                                text_size: self.size
+                                halign: 'left'
+                                valign: 'middle'
+                            Label:
+                                text: app.r_session
+                                color: 1, 1, 1, 0.9
+                                markup: True
+                                font_size: '12.5sp'
+                                text_size: self.size
+                                halign: 'left'
+                                valign: 'middle'
+                                size_hint_y: None
+                                height: dp(22)
+                        Image:
+                            source: 'assets/badge.png'
+                            size_hint: None, None
+                            size: dp(64), dp(64)
+                            pos_hint: {'center_y': .5}
+                            opacity: 0.9
+
+                    # ------------------------------------------ setup
+                    BoxLayout:
+                        orientation: 'vertical'
+                        size_hint_y: None
+                        height: self.minimum_height if not app.r_running else 0
+                        opacity: 0 if app.r_running else 1
+                        disabled: app.r_running
+                        spacing: dp(14)
+                        Card:
+                            H2:
+                                text: 'Trade'
+                            Field:
+                                label: 'AMOUNT PER TRADE ($)' if app.r_stake_mode == 'fixed' else 'AMOUNT (% OF BALANCE)'
+                                value: app.r_amount
+                                on_value: app.r_amount = self.value
+                            Segmented:
+                                Seg:
+                                    text: 'Fixed $'
+                                    group: 'stake'
+                                    state: 'down' if app.r_stake_mode == 'fixed' else 'normal'
+                                    on_release: app.r_stake_mode = 'fixed'
+                                Seg:
+                                    text: '% of balance'
+                                    group: 'stake'
+                                    state: 'down' if app.r_stake_mode == 'percent' else 'normal'
+                                    on_release: app.r_stake_mode = 'percent'
+                            Overline:
+                                text: 'EXPIRY TIME'
+                            Segmented:
+                                Seg:
+                                    text: '1 min'
+                                    group: 'exp'
+                                    state: 'down' if app.r_expiry == 1 else 'normal'
+                                    on_release: app.r_expiry = 1
+                                Seg:
+                                    text: '5 min'
+                                    group: 'exp'
+                                    state: 'down' if app.r_expiry == 5 else 'normal'
+                                    on_release: app.r_expiry = 5
+                                Seg:
+                                    text: '15 min'
+                                    group: 'exp'
+                                    state: 'down' if app.r_expiry == 15 else 'normal'
+                                    on_release: app.r_expiry = 15
+                            Overline:
+                                text: 'INDICATOR PRESETS'
+                            Segmented:
+                                Seg:
+                                    text: 'Standard'
+                                    group: 'rmode'
+                                    state: 'down' if app.r_mode == 'standard' else 'normal'
+                                    on_release: app.r_mode = 'standard'
+                                Seg:
+                                    text: 'Scalping'
+                                    group: 'rmode'
+                                    state: 'down' if app.r_mode == 'scalp' else 'normal'
+                                    on_release: app.r_mode = 'scalp'
+                            RowButton:
+                                title: 'Trading asset'
+                                value: app.r_asset_label
+                                icon: I['wallet']
+                                on_release: app.open_asset_picker('robot')
+                            RowButton:
+                                title: 'Indicator'
+                                value: app.r_method_title
+                                icon: I['ai'] if app.r_method == 'ai' else I['insights']
+                                on_release: app.open_method_picker()
+                        Card:
+                            H2:
+                                text: 'Risk management'
+                            BoxLayout:
+                                size_hint_y: None
+                                height: self.minimum_height
+                                spacing: dp(10)
+                                Field:
+                                    label: 'TAKE PROFIT  +$'
+                                    value: app.r_tp
+                                    on_value: app.r_tp = self.value
+                                Field:
+                                    label: 'STOP LOSS  -$'
+                                    value: app.r_sl
+                                    on_value: app.r_sl = self.value
+                            Field:
+                                label: 'MAX TRADES (0 = NO LIMIT)'
+                                value: app.r_max
+                                on_value: app.r_max = self.value
+                            Muted:
+                                text: 'The stake never increases after a loss (no martingale).'
+                        Card:
+                            H2:
+                                text: 'Test before you start'
+                            Txt:
+                                text: app.th(app.r_test, app.t)
+                                font_size: '13sp'
+                            SecondaryButton:
+                                text: 'Test this setup on recent candles'
+                                on_release: app.robot_test()
+                        PrimaryButton:
+                            text: 'Start demo robot'
+                            height: dp(56)
+                            font_size: '16sp'
+                            on_release: app.robot_start()
+                        SecondaryButton:
+                            text: 'Allow background running (battery)'
+                            height: dp(46)
+                            font_size: '13sp'
+                            on_release: app.request_battery_exemption()
+                        Muted:
+                            text: "Virtual money only — the robot never trades on a real broker. Pocket Option 'OTC' assets are prices generated by the broker itself and cannot be analysed from outside, so the robot uses real market prices."
+                            font_size: '11.5sp'
+                            color: app.t['faint']
+
+                    # ------------------------------------------ running
+                    BoxLayout:
+                        orientation: 'vertical'
+                        size_hint_y: None
+                        height: self.minimum_height if app.r_running else 0
+                        opacity: 1 if app.r_running else 0
+                        disabled: not app.r_running
+                        spacing: dp(14)
+                        Card:
+                            RelativeLayout:
+                                size_hint_y: None
+                                height: dp(186)
+                                Ring:
+                                    progress: app.r_progress
+                                    color: app.t[app.r_ring_kind]
+                                    theme_rev: app.theme_rev
+                                    thickness: dp(9)
+                                    size_hint: None, None
+                                    size: dp(172), dp(172)
+                                    pos_hint: {'center_x': .5, 'center_y': .5}
+                                TLabel:
+                                    text: app.th(app.r_ring_text, app.t)
+                                    markup: True
+                                    halign: 'center'
+                                    font_size: '14sp'
+                                    pos_hint: {'center_x': .5, 'center_y': .5}
+                            Txt:
+                                text: app.th(app.r_trade_text, app.t)
+                                halign: 'center'
+                                font_size: '14.5sp'
+                            Divider:
+                            DetailRow:
+                                k: 'Indicator'
+                                v: app.r_method_title
+                            DetailRow:
+                                k: 'Asset'
+                                v: app.r_asset_label
+                            DetailRow:
+                                k: 'Stake / expiry'
+                                v: app.r_stake_text
+                            DetailRow:
+                                k: 'Take profit / stop loss'
+                                v: '+$' + app.r_tp + '  /  -$' + app.r_sl
+                            DetailRow:
+                                k: 'Trades this session'
+                                v: app.r_count_text
+                        Muted:
+                            text: 'Runs in the background — you can close the app. Live status and a countdown are in the notification bar.'
+                            halign: 'center'
+                        BoxLayout:
+                            size_hint_y: None
+                            height: dp(52)
+                            spacing: dp(10)
+                            SecondaryButton:
+                                text: 'Show chart'
+                                on_release: app.robot_show_chart()
+                            DangerButton:
+                                text: 'Stop robot'
+                                on_release: app.robot_stop()
+                        Card:
+                            H2:
+                                text: 'Activity'
+                            Muted:
+                                text: app.th(app.r_log, app.t) or 'No activity yet.'
+                                font_size: '12sp'
+                                line_height: 1.35
+
+        # ====================================================== CHART
+        Screen:
+            name: 'chart'
+            BoxLayout:
+                orientation: 'vertical'
+                padding: dp(16), dp(8), dp(16), dp(10)
+                spacing: dp(10)
+                BoxLayout:
+                    size_hint_y: None
+                    height: dp(62)
+                    spacing: dp(10)
+                    RowButton:
+                        title: 'Asset'
+                        value: app.c_symbol_label
+                        icon: I['wallet']
+                        on_release: app.open_asset_picker('chart')
+                    RowButton:
+                        title: 'Signals from'
+                        value: app.c_method_title
+                        icon: I['insights']
+                        on_release: app.open_method_picker('chart')
+                BoxLayout:
+                    size_hint_y: None
+                    height: dp(46)
+                    spacing: dp(10)
+                    Segmented:
+                        Seg:
+                            text: '1m'
+                            group: 'ctf'
+                            state: 'down' if app.c_tf == '1m' else 'normal'
+                            on_release: app.set_chart_tf('1m')
+                        Seg:
+                            text: '5m'
+                            group: 'ctf'
+                            state: 'down' if app.c_tf == '5m' else 'normal'
+                            on_release: app.set_chart_tf('5m')
+                        Seg:
+                            text: '15m'
+                            group: 'ctf'
+                            state: 'down' if app.c_tf == '15m' else 'normal'
+                            on_release: app.set_chart_tf('15m')
+                    Segmented:
+                        size_hint_x: 0.75
+                        Seg:
+                            text: 'MACD'
+                            group: 'csub'
+                            state: 'down' if chart.sub == 'macd' else 'normal'
+                            on_release: chart.sub = 'macd'
+                        Seg:
+                            text: 'RSI'
+                            group: 'csub'
+                            state: 'down' if chart.sub == 'rsi' else 'normal'
+                            on_release: chart.sub = 'rsi'
+                CandleChart:
+                    id: chart
+                    theme_rev: app.theme_rev
+                Card:
+                    padding: dp(14), dp(12)
+                    spacing: dp(6)
+                    Txt:
+                        text: app.th(app.c_now, app.t)
+                        font_size: '14sp'
+                    Muted:
+                        text: app.th(app.c_info, app.t)
+                        font_size: '11.5sp'
+
+        # ====================================================== HISTORY
+        Screen:
+            name: 'history'
+            ScrollView:
+                do_scroll_x: False
+                bar_width: dp(3)
+                bar_color: app.t['faint']
+                BoxLayout:
+                    orientation: 'vertical'
+                    size_hint_y: None
+                    height: self.minimum_height
+                    padding: dp(16), dp(8), dp(16), dp(20)
+                    spacing: dp(14)
+                    H1:
+                        text: 'History'
+                    Card:
+                        H2:
+                            text: 'Demo robot results'
+                        Txt:
+                            text: app.th(app.h_robot, app.t)
+                            font_size: '13.5sp'
+                        Sparkline:
+                            values: app.h_curve
+                            theme_rev: app.theme_rev
+                            size_hint_y: None
+                            height: dp(120)
+                    Card:
+                        H2:
+                            text: 'Pocket signal tracker'
+                        Txt:
+                            text: app.th(app.h_pocket, app.t)
+                            font_size: '13.5sp'
+                    Card:
+                        H2:
+                            text: 'Last trades'
+                        Txt:
+                            text: app.th(app.h_trades, app.t)
+                            font_size: '12sp'
+                            line_height: 1.45
+                    BoxLayout:
+                        size_hint_y: None
+                        height: dp(52)
+                        spacing: dp(10)
+                        SecondaryButton:
+                            text: 'Reset demo ($1,000)'
+                            on_release: app.robot_reset()
+                        SecondaryButton:
+                            text: 'Reset signal stats'
+                            on_release: app.reset_pocket_stats()
+
+    # ---------------------------------------------------------- bottom nav
+    BoxLayout:
+        size_hint_y: None
+        height: dp(66)
+        canvas.before:
+            Color:
+                rgba: app.t['nav']
+            Rectangle:
+                pos: self.pos
+                size: self.size
+            Color:
+                rgba: app.t['border']
+            Rectangle:
+                pos: self.x, self.top - dp(1)
+                size: self.width, dp(1)
+        NavItem:
+            icon: I['signals']
+            label: 'Signals'
+            screen: 'signals'
+            state: 'down'
+        NavItem:
+            icon: I['robot']
+            label: 'Robot' + (' •' if app.r_running else '')
+            screen: 'robot'
+        NavItem:
+            icon: I['chart']
+            label: 'Chart'
+            screen: 'chart'
+        NavItem:
+            icon: I['history']
+            label: 'History'
+            screen: 'history'

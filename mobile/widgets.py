@@ -1,18 +1,24 @@
 """Custom Kivy widgets drawn directly on the GPU canvas: candlestick chart with
 indicators and signal markers, a countdown ring and an equity sparkline."""
 from kivy.core.text import Label as CoreLabel
-from kivy.graphics import Color, Line, Rectangle, Triangle
+from kivy.graphics import Color, Line, Rectangle, RoundedRectangle, Triangle
 from kivy.metrics import dp, sp
 from kivy.properties import ListProperty, NumericProperty, ObjectProperty, StringProperty
 from kivy.uix.widget import Widget
 
-UP, DOWN = (0.13, 0.70, 0.42, 1), (0.90, 0.27, 0.30, 1)
-GRID, TEXT = (1, 1, 1, 0.06), (0.62, 0.65, 0.72, 1)
-EMA_F, EMA_S = (0.98, 0.70, 0.20, 1), (0.35, 0.60, 1.0, 1)
+import theme
+
+PAL = dict(theme.DARK)          # replaced by the app when the theme changes
+EMA_F = (0.98, 0.66, 0.18, 1)
 
 
-def _text(txt, size=10, color=TEXT, bold=False):
-    lbl = CoreLabel(text=txt, font_size=sp(size), color=color, bold=bold)
+def set_palette(pal):
+    PAL.clear()
+    PAL.update(pal)
+
+
+def _text(txt, size=10, color=None, bold=False):
+    lbl = CoreLabel(text=txt, font_size=sp(size), color=color or PAL["muted"], bold=bold)
     lbl.refresh()
     return lbl.texture
 
@@ -30,18 +36,22 @@ class CandleChart(Widget):
     sub = StringProperty("macd")                    # macd | rsi
     visible = NumericProperty(80)
     message = StringProperty("Loading chart…")
+    theme_rev = NumericProperty(0)
 
     def __init__(self, **kw):
         super().__init__(**kw)
         self.bind(pos=self.redraw, size=self.redraw, bars=self.redraw, markers=self.redraw,
-                  entry=self.redraw, sub=self.redraw, message=self.redraw, visible=self.redraw)
+                  entry=self.redraw, sub=self.redraw, message=self.redraw, visible=self.redraw,
+                  theme_rev=self.redraw)
 
     def redraw(self, *_):
         self.canvas.clear()
         x0, y0, w, h = self.x, self.y, self.width, self.height
+        UP, DOWN, GRID = PAL["green"], PAL["red"], PAL["grid"]
+        EMA_S = PAL["accent"]
         with self.canvas:
-            Color(0.09, 0.10, 0.14, 1)
-            Rectangle(pos=self.pos, size=self.size)
+            Color(*PAL["surface"])
+            RoundedRectangle(pos=self.pos, size=self.size, radius=[dp(14)])
         if not self.bars or not self.ind or w < 50 or h < 50:
             tex = _text(self.message, 13)
             with self.canvas:
@@ -105,13 +115,13 @@ class CandleChart(Widget):
                     Triangle(points=[xj - m, yt + 1.6 * m, xj + m, yt + 1.6 * m, xj, yt])
             # open trade entry
             if self.entry:
-                Color(0.98, 0.85, 0.30, 1)
+                Color(*PAL["amber"])
                 Line(points=[x0, Y(self.entry), x0 + pw, Y(self.entry)], width=1, dash_length=6, dash_offset=4)
             # last price tag
             last = c[-1]
             Color(*(UP if c[-1] >= o[-1] else DOWN))
             Rectangle(pos=(x0 + pw, Y(last) - dp(9)), size=(axis, dp(18)))
-            tex = _text(fmt_price(last), 9, (1, 1, 1, 1), True)
+            tex = _text(fmt_price(last), 9, PAL["on_accent"], True)
             Color(1, 1, 1, 1)
             Rectangle(texture=tex, size=tex.size, pos=(x0 + pw + dp(4), Y(last) - tex.height / 2))
             # sub panel
@@ -121,9 +131,9 @@ class CandleChart(Widget):
                 vals = self.ind["rsi"][s:]
                 sy = lambda v: y0 + v / 100 * sub_h  # noqa: E731
                 for lvl in (30, 70):
-                    Color(1, 1, 1, 0.15)
+                    Color(*PAL["faint"])
                     Line(points=[x0, sy(lvl), x0 + pw, sy(lvl)], width=1, dash_length=4, dash_offset=4)
-                Color(0.75, 0.55, 1.0, 1)
+                Color(*PAL["accent"])
                 Line(points=[p for j, v in enumerate(vals) for p in (X(j), sy(v))], width=dp(1.1))
                 label = f"RSI 14  {vals[-1]:.1f}"
             else:
@@ -145,17 +155,19 @@ class Ring(Widget):
     progress = NumericProperty(0)
     color = ListProperty([0.20, 0.47, 0.96, 1])
     thickness = NumericProperty(dp(7))
+    theme_rev = NumericProperty(0)
 
     def __init__(self, **kw):
         super().__init__(**kw)
-        self.bind(pos=self.redraw, size=self.redraw, progress=self.redraw, color=self.redraw)
+        self.bind(pos=self.redraw, size=self.redraw, progress=self.redraw, color=self.redraw,
+                  theme_rev=self.redraw)
 
     def redraw(self, *_):
         self.canvas.clear()
         r = min(self.width, self.height) / 2 - self.thickness
         cx, cy = self.center
         with self.canvas:
-            Color(1, 1, 1, 0.08)
+            Color(*PAL["track"])
             Line(circle=(cx, cy, r), width=self.thickness)
             if self.progress > 0:
                 Color(*self.color)
@@ -164,24 +176,48 @@ class Ring(Widget):
 
 class Sparkline(Widget):
     values = ListProperty([])
+    theme_rev = NumericProperty(0)
 
     def __init__(self, **kw):
         super().__init__(**kw)
-        self.bind(pos=self.redraw, size=self.redraw, values=self.redraw)
+        self.bind(pos=self.redraw, size=self.redraw, values=self.redraw, theme_rev=self.redraw)
 
     def redraw(self, *_):
         self.canvas.clear()
         v = [0.0] + list(self.values)
         with self.canvas:
-            Color(0.09, 0.10, 0.14, 1)
-            Rectangle(pos=self.pos, size=self.size)
+            Color(*PAL["surface2"])
+            RoundedRectangle(pos=self.pos, size=self.size, radius=[dp(12)])
             if len(v) < 2:
                 return
             lo, hi = min(v), max(v)
             rng = (hi - lo) or 1
             X = lambda i: self.x + dp(6) + i / (len(v) - 1) * (self.width - dp(12))  # noqa: E731
             Y = lambda y: self.y + dp(6) + (y - lo) / rng * (self.height - dp(12))  # noqa: E731
-            Color(1, 1, 1, 0.15)
+            Color(*PAL["faint"])
             Line(points=[self.x, Y(0), self.right, Y(0)], width=1, dash_length=4, dash_offset=4)
-            Color(*(UP if v[-1] >= 0 else DOWN))
+            Color(*(PAL["green"] if v[-1] >= 0 else PAL["red"]))
             Line(points=[p for i, y in enumerate(v) for p in (X(i), Y(y))], width=dp(1.4))
+
+
+_GRADIENT = None
+
+
+def brand_gradient():
+    """Diagonal deep-navy → royal-blue texture taken from the logo colours."""
+    global _GRADIENT
+    if _GRADIENT is None:
+        from kivy.graphics.texture import Texture
+        n = 64
+        a, b = (0x06, 0x1E, 0x4C), (0x1B, 0x72, 0xC8)
+        buf = bytearray()
+        for y in range(n):
+            for x in range(n):
+                t = (x + (n - 1 - y)) / (2 * (n - 1))
+                t = t * t * (3 - 2 * t)                       # smoothstep
+                buf += bytes(int(a[k] + (b[k] - a[k]) * t) for k in range(3))
+        tex = Texture.create(size=(n, n), colorfmt="rgb")
+        tex.blit_buffer(bytes(buf), colorfmt="rgb", bufferfmt="ubyte")
+        tex.mag_filter = tex.min_filter = "linear"
+        _GRADIENT = tex
+    return _GRADIENT

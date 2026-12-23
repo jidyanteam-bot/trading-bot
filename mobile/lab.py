@@ -197,7 +197,7 @@ def verdict(wins: int, n: int, breakeven: float) -> tuple[str, str]:
     """('edge' | 'losing' | 'unproven', explanation)."""
     lo, hi = wilson(wins, n)
     if n < 30:
-        return "unproven", f"only {n} trades — too few to judge"
+        return "unproven", f"only {n} trade{'' if n == 1 else 's'} — too few to judge"
     if lo > breakeven:
         return "edge", f"95% range {lo}–{hi}% is above break-even {breakeven}%"
     if hi < breakeven:

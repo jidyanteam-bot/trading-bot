@@ -1,4 +1,4 @@
-"""Trading Signals — Android app (Kivy).
+"""TRADE FALCONS — Android app (Kivy).
 
 Screens: Signals · Robot (virtual demo auto-trading) · Chart · History.
 The app never places real trades and stores no API keys.
@@ -14,14 +14,16 @@ from kivy.core.window import Window
 from kivy.factory import Factory
 from kivy.lang import Builder
 from kivy.metrics import dp
-from kivy.properties import BooleanProperty, ListProperty, NumericProperty, StringProperty
+from kivy.animation import Animation
+from kivy.properties import (BooleanProperty, DictProperty, ListProperty, NumericProperty,
+                             StringProperty)
 from kivy.storage.jsonstore import JsonStore
 from kivy.uix.boxlayout import BoxLayout
-from kivy.uix.popup import Popup
 
 import engine
 import lab
-import widgets  # noqa: F401  (registers CandleChart, Ring, Sparkline for KV)
+import theme
+import widgets  # registers CandleChart, Ring, Sparkline for KV
 import robot_runner
 from robot import RobotConfig
 
@@ -50,646 +52,23 @@ UNIVERSE = [  # symbol, label, group
     ("^GSPC", "S&P 500", "Index"), ("^NDX", "Nasdaq 100", "Index"),
 ]
 LABELS = {s: l for s, l, _ in UNIVERSE}
-GREEN, RED, GREY, AMBER, BLUE = (0.13, 0.70, 0.42, 1), (0.90, 0.27, 0.30, 1), (0.30, 0.33, 0.40, 1), \
-    (0.95, 0.62, 0.15, 1), (0.20, 0.47, 0.96, 1)
-
-KV = """
-#:import dp kivy.metrics.dp
-#:set BG (0.07, 0.08, 0.11, 1)
-#:set CARD (0.12, 0.14, 0.19, 1)
-#:set MUTED (0.60, 0.63, 0.70, 1)
-#:set BLUE (0.20, 0.47, 0.96, 1)
-
-<Pill@ToggleButton>:
-    background_normal: ''
-    background_down: ''
-    background_color: BLUE if self.state == 'down' else (0.15, 0.17, 0.22, 1)
-    color: 1, 1, 1, 1
-    bold: True
-    font_size: '14sp'
-    allow_no_selection: False
-
-<FlatButton@Button>:
-    background_normal: ''
-    background_color: BLUE
-    color: 1, 1, 1, 1
-    bold: True
-    font_size: '15sp'
-    size_hint_y: None
-    height: dp(48)
-
-<GhostButton@FlatButton>:
-    background_color: 0.15, 0.17, 0.22, 1
-
-<WrapLabel@Label>:
-    size_hint_y: None
-    text_size: self.width, None
-    height: self.texture_size[1]
-    halign: 'left'
-    markup: True
-
-<H2@WrapLabel>:
-    bold: True
-    font_size: '16sp'
-
-<Card@BoxLayout>:
-    orientation: 'vertical'
-    size_hint_y: None
-    height: self.minimum_height
-    padding: dp(14)
-    spacing: dp(8)
-    canvas.before:
-        Color:
-            rgba: CARD
-        RoundedRectangle:
-            pos: self.pos
-            size: self.size
-            radius: [dp(14)]
-
-<RowButton@Button>:
-    title: ''
-    value: ''
-    background_normal: ''
-    background_color: 0.15, 0.17, 0.22, 1
-    size_hint_y: None
-    height: dp(56)
-    text: '[color=999fb0]' + self.title + '[/color]\\n[b]' + self.value + '[/b]   ›'
-    markup: True
-    halign: 'left'
-    valign: 'middle'
-    text_size: self.width - dp(24), None
-    font_size: '14sp'
-
-<Field@BoxLayout>:
-    label: ''
-    value: ''
-    size_hint_y: None
-    height: dp(46)
-    spacing: dp(8)
-    Label:
-        text: root.label
-        size_hint_x: 0.5
-        font_size: '13sp'
-        text_size: self.size
-        halign: 'left'
-        valign: 'middle'
-        color: MUTED
-    TextInput:
-        text: root.value
-        multiline: False
-        font_size: '15sp'
-        padding: [dp(10), (self.height - self.line_height) / 2]
-        background_color: 0.18, 0.20, 0.26, 1
-        foreground_color: 1, 1, 1, 1
-        cursor_color: 1, 1, 1, 1
-        on_text: root.value = self.text
-
-<DetailRow@BoxLayout>:
-    k: ''
-    v: ''
-    size_hint_y: None
-    height: dp(26)
-    Label:
-        text: root.k
-        color: MUTED
-        font_size: '13sp'
-        text_size: self.size
-        halign: 'left'
-        valign: 'middle'
-    Label:
-        text: root.v
-        bold: True
-        font_size: '13sp'
-        text_size: self.size
-        halign: 'right'
-        valign: 'middle'
-
-<SignalCard>:
-    orientation: 'vertical'
-    size_hint_y: None
-    height: self.minimum_height
-    padding: dp(14)
-    spacing: dp(6)
-    canvas.before:
-        Color:
-            rgba: CARD
-        RoundedRectangle:
-            pos: self.pos
-            size: self.size
-            radius: [dp(14)]
-    BoxLayout:
-        size_hint_y: None
-        height: dp(34)
-        Label:
-            text: root.symbol + '   [size=12sp][color=999fb0]chart ›[/color][/size]'
-            markup: True
-            bold: True
-            font_size: '18sp'
-            text_size: self.size
-            halign: 'left'
-            valign: 'middle'
-        Label:
-            text: root.side
-            bold: True
-            font_size: '14sp'
-            size_hint_x: None
-            width: dp(112)
-            canvas.before:
-                Color:
-                    rgba: root.side_color
-                RoundedRectangle:
-                    pos: self.pos
-                    size: self.size
-                    radius: [dp(8)]
-    WrapLabel:
-        text: root.line1
-        font_size: '14sp'
-    BoxLayout:
-        size_hint_y: None
-        height: dp(7)
-        canvas.before:
-            Color:
-                rgba: 0.22, 0.24, 0.30, 1
-            RoundedRectangle:
-                pos: self.pos
-                size: self.size
-                radius: [dp(4)]
-            Color:
-                rgba: root.side_color
-            RoundedRectangle:
-                pos: self.pos
-                size: self.width * root.conf / 100.0, self.height
-                radius: [dp(4)]
-    WrapLabel:
-        text: root.line2
-        font_size: '14sp'
-    WrapLabel:
-        text: root.reasons
-        font_size: '12sp'
-        color: MUTED
-
-<NavButton@ToggleButton>:
-    group: 'nav'
-    allow_no_selection: False
-    background_normal: ''
-    background_down: ''
-    background_color: 0.09, 0.10, 0.14, 1
-    color: (1, 1, 1, 1) if self.state == 'down' else (0.55, 0.58, 0.65, 1)
-    bold: self.state == 'down'
-    font_size: '13sp'
-    canvas.after:
-        Color:
-            rgba: BLUE if self.state == 'down' else (0, 0, 0, 0)
-        Rectangle:
-            pos: self.x + self.width * 0.25, self.top - dp(3)
-            size: self.width * 0.5, dp(3)
-
-BoxLayout:
-    orientation: 'vertical'
-    canvas.before:
-        Color:
-            rgba: BG
-        Rectangle:
-            pos: self.pos
-            size: self.size
-
-    ScreenManager:
-        id: sm
-
-        # ============================================================ SIGNALS
-        Screen:
-            name: 'signals'
-            BoxLayout:
-                orientation: 'vertical'
-                padding: dp(12)
-                spacing: dp(10)
-                BoxLayout:
-                    size_hint_y: None
-                    height: dp(40)
-                    Label:
-                        text: 'Signals'
-                        bold: True
-                        font_size: '22sp'
-                        text_size: self.size
-                        halign: 'left'
-                        valign: 'middle'
-                    Label:
-                        text: '…' if app.busy else ''
-                        size_hint_x: None
-                        width: dp(30)
-                        font_size: '22sp'
-                    GhostButton:
-                        text: 'Settings'
-                        size_hint: None, None
-                        width: dp(96)
-                        height: dp(38)
-                        font_size: '13sp'
-                        on_release: app.open_settings_popup()
-                BoxLayout:
-                    size_hint_y: None
-                    height: dp(42)
-                    spacing: dp(8)
-                    Pill:
-                        text: 'Binance'
-                        group: 'market'
-                        state: 'down' if app.market == 'binance' else 'normal'
-                        on_release: app.set_market('binance')
-                    Pill:
-                        text: 'Pocket Option'
-                        group: 'market'
-                        state: 'down' if app.market == 'pocket' else 'normal'
-                        on_release: app.set_market('pocket')
-                BoxLayout:
-                    size_hint_y: None
-                    height: dp(42)
-                    spacing: dp(8)
-                    Pill:
-                        text: 'Standard'
-                        group: 'mode'
-                        state: 'down' if app.mode == 'standard' else 'normal'
-                        on_release: app.set_mode('standard')
-                    Pill:
-                        text: 'Scalping'
-                        group: 'mode'
-                        state: 'down' if app.mode == 'scalp' else 'normal'
-                        on_release: app.set_mode('scalp')
-                WrapLabel:
-                    text: app.status
-                    font_size: '13sp'
-                    color: MUTED
-                ScrollView:
-                    do_scroll_x: False
-                    BoxLayout:
-                        id: cards
-                        orientation: 'vertical'
-                        size_hint_y: None
-                        height: self.minimum_height
-                        spacing: dp(10)
-                WrapLabel:
-                    text: app.stats_text
-                    font_size: '13sp'
-                FlatButton:
-                    text: 'Refresh'
-                    on_release: app.refresh()
-
-        # ============================================================ ROBOT
-        Screen:
-            name: 'robot'
-            ScrollView:
-                do_scroll_x: False
-                BoxLayout:
-                    orientation: 'vertical'
-                    size_hint_y: None
-                    height: self.minimum_height
-                    padding: dp(12)
-                    spacing: dp(12)
-                    Label:
-                        text: 'Demo robot'
-                        bold: True
-                        font_size: '22sp'
-                        size_hint_y: None
-                        height: dp(40)
-                        text_size: self.size
-                        halign: 'left'
-                        valign: 'middle'
-                    Card:
-                        BoxLayout:
-                            size_hint_y: None
-                            height: dp(44)
-                            WrapLabel:
-                                text: '[color=999fb0]Virtual demo balance[/color]\\n[size=22sp][b]$' + app.r_balance + '[/b][/size]'
-                                font_size: '13sp'
-                            Label:
-                                text: app.r_session
-                                markup: True
-                                font_size: '15sp'
-                                bold: True
-                                size_hint_x: None
-                                width: dp(130)
-                                text_size: self.size
-                                halign: 'right'
-                                valign: 'middle'
-
-                    # ---------------- setup (hidden while running)
-                    BoxLayout:
-                        orientation: 'vertical'
-                        size_hint_y: None
-                        height: self.minimum_height if not app.r_running else 0
-                        opacity: 0 if app.r_running else 1
-                        disabled: app.r_running
-                        spacing: dp(10)
-                        Card:
-                            H2:
-                                text: 'Trade'
-                            Field:
-                                id: r_amount
-                                label: 'Amount per trade ($)' if app.r_stake_mode == 'fixed' else 'Amount (% of balance)'
-                                value: app.r_amount
-                                on_value: app.r_amount = self.value
-                            BoxLayout:
-                                size_hint_y: None
-                                height: dp(38)
-                                spacing: dp(8)
-                                Pill:
-                                    text: 'Fixed $'
-                                    group: 'stake'
-                                    state: 'down' if app.r_stake_mode == 'fixed' else 'normal'
-                                    on_release: app.r_stake_mode = 'fixed'
-                                Pill:
-                                    text: '% of balance'
-                                    group: 'stake'
-                                    state: 'down' if app.r_stake_mode == 'percent' else 'normal'
-                                    on_release: app.r_stake_mode = 'percent'
-                            WrapLabel:
-                                text: 'Expiry time'
-                                color: MUTED
-                                font_size: '13sp'
-                            BoxLayout:
-                                size_hint_y: None
-                                height: dp(38)
-                                spacing: dp(8)
-                                Pill:
-                                    text: '1 min'
-                                    group: 'exp'
-                                    state: 'down' if app.r_expiry == 1 else 'normal'
-                                    on_release: app.r_expiry = 1
-                                Pill:
-                                    text: '5 min'
-                                    group: 'exp'
-                                    state: 'down' if app.r_expiry == 5 else 'normal'
-                                    on_release: app.r_expiry = 5
-                                Pill:
-                                    text: '15 min'
-                                    group: 'exp'
-                                    state: 'down' if app.r_expiry == 15 else 'normal'
-                                    on_release: app.r_expiry = 15
-                            BoxLayout:
-                                size_hint_y: None
-                                height: dp(38)
-                                spacing: dp(8)
-                                Pill:
-                                    text: 'Standard presets'
-                                    group: 'rmode'
-                                    state: 'down' if app.r_mode == 'standard' else 'normal'
-                                    on_release: app.r_mode = 'standard'
-                                Pill:
-                                    text: 'Scalping presets'
-                                    group: 'rmode'
-                                    state: 'down' if app.r_mode == 'scalp' else 'normal'
-                                    on_release: app.r_mode = 'scalp'
-                            RowButton:
-                                title: 'Trading asset'
-                                value: app.r_asset_label
-                                on_release: app.open_asset_picker('robot')
-                            RowButton:
-                                title: 'Indicator'
-                                value: app.r_method_title
-                                on_release: app.open_method_picker()
-                        Card:
-                            H2:
-                                text: 'Risk management'
-                            Field:
-                                label: 'Take profit — stop at +$'
-                                value: app.r_tp
-                                on_value: app.r_tp = self.value
-                            Field:
-                                label: 'Stop loss — stop at -$'
-                                value: app.r_sl
-                                on_value: app.r_sl = self.value
-                            Field:
-                                label: 'Max trades (0 = no limit)'
-                                value: app.r_max
-                                on_value: app.r_max = self.value
-                            WrapLabel:
-                                text: 'Stake never increases after a loss (no martingale).'
-                                color: MUTED
-                                font_size: '12sp'
-                        Card:
-                            H2:
-                                text: 'Test before you start'
-                            WrapLabel:
-                                text: app.r_test
-                                font_size: '13sp'
-                            GhostButton:
-                                text: 'Test this setup on recent candles'
-                                on_release: app.robot_test()
-                        FlatButton:
-                            text: 'Start demo robot'
-                            height: dp(54)
-                            on_release: app.robot_start()
-                        GhostButton:
-                            text: 'Allow background running (battery)'
-                            font_size: '13sp'
-                            on_release: app.request_battery_exemption()
-                        WrapLabel:
-                            text: "Virtual money only — the robot never trades on a real broker. Pocket Option 'OTC' assets are prices generated by the broker itself and cannot be analysed from outside, so the robot uses real market prices."
-                            color: MUTED
-                            font_size: '12sp'
-
-                    # ---------------- running panel
-                    BoxLayout:
-                        orientation: 'vertical'
-                        size_hint_y: None
-                        height: self.minimum_height if app.r_running else 0
-                        opacity: 1 if app.r_running else 0
-                        disabled: not app.r_running
-                        spacing: dp(10)
-                        Card:
-                            RelativeLayout:
-                                size_hint_y: None
-                                height: dp(170)
-                                Ring:
-                                    progress: app.r_progress
-                                    color: app.r_ring_color
-                                    size_hint: None, None
-                                    size: dp(150), dp(150)
-                                    pos_hint: {'center_x': .5, 'center_y': .5}
-                                Label:
-                                    text: app.r_ring_text
-                                    markup: True
-                                    halign: 'center'
-                                    font_size: '15sp'
-                                    pos_hint: {'center_x': .5, 'center_y': .5}
-                            WrapLabel:
-                                text: app.r_trade_text
-                                halign: 'center'
-                                font_size: '14sp'
-                            DetailRow:
-                                k: 'Indicator'
-                                v: app.r_method_title
-                            DetailRow:
-                                k: 'Asset'
-                                v: app.r_asset_label
-                            DetailRow:
-                                k: 'Stake / expiry'
-                                v: app.r_stake_text
-                            DetailRow:
-                                k: 'Take profit / stop loss'
-                                v: '+$' + app.r_tp + ' / -$' + app.r_sl
-                            DetailRow:
-                                k: 'Trades this session'
-                                v: app.r_count_text
-                        WrapLabel:
-                            text: 'Runs in the background — you can close the app. Live status and a countdown are in the notification bar.'
-                            color: MUTED
-                            font_size: '12sp'
-                        BoxLayout:
-                            size_hint_y: None
-                            height: dp(50)
-                            spacing: dp(8)
-                            GhostButton:
-                                text: 'Show chart'
-                                on_release: app.robot_show_chart()
-                            FlatButton:
-                                text: 'Stop robot'
-                                background_color: 0.85, 0.20, 0.35, 1
-                                on_release: app.robot_stop()
-                        Card:
-                            H2:
-                                text: 'Activity'
-                            WrapLabel:
-                                text: app.r_log
-                                font_size: '12sp'
-                                color: MUTED
-
-        # ============================================================ CHART
-        Screen:
-            name: 'chart'
-            BoxLayout:
-                orientation: 'vertical'
-                padding: dp(10)
-                spacing: dp(8)
-                BoxLayout:
-                    size_hint_y: None
-                    height: dp(44)
-                    spacing: dp(8)
-                    RowButton:
-                        title: 'Asset'
-                        value: app.c_symbol_label
-                        height: dp(44)
-                        on_release: app.open_asset_picker('chart')
-                    RowButton:
-                        title: 'Markers'
-                        value: app.c_method_title
-                        height: dp(44)
-                        on_release: app.open_method_picker('chart')
-                BoxLayout:
-                    size_hint_y: None
-                    height: dp(36)
-                    spacing: dp(6)
-                    Pill:
-                        text: '1m'
-                        group: 'ctf'
-                        state: 'down' if app.c_tf == '1m' else 'normal'
-                        on_release: app.set_chart_tf('1m')
-                    Pill:
-                        text: '5m'
-                        group: 'ctf'
-                        state: 'down' if app.c_tf == '5m' else 'normal'
-                        on_release: app.set_chart_tf('5m')
-                    Pill:
-                        text: '15m'
-                        group: 'ctf'
-                        state: 'down' if app.c_tf == '15m' else 'normal'
-                        on_release: app.set_chart_tf('15m')
-                    Pill:
-                        text: 'MACD'
-                        group: 'csub'
-                        state: 'down' if chart.sub == 'macd' else 'normal'
-                        on_release: chart.sub = 'macd'
-                    Pill:
-                        text: 'RSI'
-                        group: 'csub'
-                        state: 'down' if chart.sub == 'rsi' else 'normal'
-                        on_release: chart.sub = 'rsi'
-                CandleChart:
-                    id: chart
-                WrapLabel:
-                    text: app.c_info
-                    font_size: '13sp'
-
-        # ============================================================ HISTORY
-        Screen:
-            name: 'history'
-            ScrollView:
-                do_scroll_x: False
-                BoxLayout:
-                    orientation: 'vertical'
-                    size_hint_y: None
-                    height: self.minimum_height
-                    padding: dp(12)
-                    spacing: dp(12)
-                    Label:
-                        text: 'History'
-                        bold: True
-                        font_size: '22sp'
-                        size_hint_y: None
-                        height: dp(40)
-                        text_size: self.size
-                        halign: 'left'
-                        valign: 'middle'
-                    Card:
-                        H2:
-                            text: 'Demo robot results'
-                        WrapLabel:
-                            text: app.h_robot
-                            font_size: '14sp'
-                        Sparkline:
-                            values: app.h_curve
-                            size_hint_y: None
-                            height: dp(110)
-                    Card:
-                        H2:
-                            text: 'Pocket signal tracker'
-                        WrapLabel:
-                            text: app.h_pocket
-                            font_size: '14sp'
-                    Card:
-                        H2:
-                            text: 'Last trades'
-                        WrapLabel:
-                            text: app.h_trades
-                            font_size: '12sp'
-                    BoxLayout:
-                        size_hint_y: None
-                        height: dp(48)
-                        spacing: dp(8)
-                        GhostButton:
-                            text: 'Reset demo ($1,000)'
-                            on_release: app.robot_reset()
-                        GhostButton:
-                            text: 'Reset signal stats'
-                            on_release: app.reset_pocket_stats()
-
-    BoxLayout:
-        size_hint_y: None
-        height: dp(56)
-        NavButton:
-            text: 'Signals'
-            state: 'down'
-            on_release: app.go('signals')
-        NavButton:
-            id: nav_robot
-            text: 'Robot' + (' •' if app.r_running else '')
-            on_release: app.go('robot')
-        NavButton:
-            id: nav_chart
-            text: 'Chart'
-            on_release: app.go('chart')
-        NavButton:
-            text: 'History'
-            on_release: app.go('history')
-"""
+APP_NAME = "TRADE FALCONS"
+HERE = os.path.dirname(os.path.abspath(__file__))
+theme.register_fonts()
 
 
 class SignalCard(BoxLayout):
     symbol = StringProperty("")
+    name = StringProperty("")
     side = StringProperty("")
-    side_color = ListProperty(GREY)
-    line1 = StringProperty("")
-    line2 = StringProperty("")
-    reasons = StringProperty("")
+    kind = StringProperty("wait")          # buy | sell | wait | warn | error
+    price = StringProperty("")
     conf = NumericProperty(0)
+    conf_text = StringProperty("0")
+    line1 = StringProperty("")
+    reasons = StringProperty("")
+    fg = ListProperty([1, 1, 1, 1])
+    soft = ListProperty([1, 1, 1, 0.1])
 
     def on_touch_up(self, touch):
         if self.collide_point(*touch.pos) and abs(touch.oy - touch.y) < dp(10):
@@ -704,6 +83,14 @@ def fmt(x):
     return f"{x:,.2f}" if x >= 100 else f"{x:.5f}" if x < 10 else f"{x:.3f}"
 
 
+def make(cls, **props):
+    """Instantiate a KV dynamic class, then set its KV-declared properties."""
+    w = getattr(Factory, cls)()
+    for k, v in props.items():
+        setattr(w, k, v)
+    return w
+
+
 def label_of(sym):
     return LABELS.get(sym, sym)
 
@@ -715,6 +102,11 @@ class SignalsApp(App):
     status = StringProperty("Loading…")
     stats_text = StringProperty("")
     busy = BooleanProperty(False)
+    pulse = NumericProperty(0)
+    # theme
+    t = DictProperty(theme.DARK)
+    theme_name = StringProperty("dark")
+    theme_rev = NumericProperty(0)
     # robot
     r_running = BooleanProperty(False)
     r_balance = StringProperty("1,000.00")
@@ -733,7 +125,7 @@ class SignalsApp(App):
     r_test = StringProperty("See how this indicator would have done on the last ~12 hours of 1-minute candles.")
     r_progress = NumericProperty(0)
     r_ring_text = StringProperty("")
-    r_ring_color = ListProperty(BLUE)
+    r_ring_kind = StringProperty("accent")
     r_trade_text = StringProperty("")
     r_stake_text = StringProperty("")
     r_count_text = StringProperty("")
@@ -745,6 +137,7 @@ class SignalsApp(App):
     c_method_title = StringProperty(lab.METHOD_TITLES["ensemble"])
     c_tf = StringProperty("1m")
     c_info = StringProperty("")
+    c_now = StringProperty("")
     # history
     h_robot = StringProperty("")
     h_pocket = StringProperty("")
@@ -753,13 +146,14 @@ class SignalsApp(App):
 
     # ================================================================ lifecycle
     def build(self):
-        self.title = "Trading Signals"
-        Window.clearcolor = (0.07, 0.08, 0.11, 1)
+        self.title = APP_NAME
+        self.icon = os.path.join(HERE, "icon.png")
         self.store = JsonStore(os.path.join(self.user_data_dir, "state.json"))
         get = lambda k, d: self.store.get(k)["v"] if self.store.exists(k) else d  # noqa: E731
         self.settings = {**DEFAULTS, **get("settings", {})}
         ui = get("ui", {})
         self.market, self.mode = ui.get("market", "binance"), ui.get("mode", "standard")
+        self.apply_theme(self.settings.get("theme", "system"), save=False)
         self.tracker = engine.PocketTracker.from_dict(get("pocket", {}))
         self.data_dir = self.user_data_dir
         state_path = os.path.join(self.data_dir, robot_runner.STATE_FILE)
@@ -773,7 +167,7 @@ class SignalsApp(App):
         self.models, self.last_sides, self.results = {}, {}, []
         self._event = None
         self._chart_busy = False
-        root = Builder.load_string(KV)
+        root = Builder.load_file(os.path.join(HERE, "falcons.kv"))
         self.sm = root.ids.sm
         self.chart = root.ids.chart
         self._update_stats()
@@ -798,7 +192,40 @@ class SignalsApp(App):
         self._reschedule()
         self._poll_state(force=True)
 
+    # ================================================================ theme
+    def apply_theme(self, pref, save=True):
+        name = pref if pref in ("dark", "light") else ("dark" if theme.system_is_dark() else "light")
+        self.settings["theme"] = pref
+        self.theme_name = name
+        self.t = theme.PALETTES[name]
+        widgets.set_palette(self.t)
+        Window.clearcolor = self.t["bg"]
+        theme.style_system_bars(self.t, name == "dark")
+        self.theme_rev += 1
+        if save:
+            self.store.put("settings", v=self.settings)
+
+    def toggle_theme(self):
+        self.apply_theme("light" if self.theme_name == "dark" else "dark")
+
+    def th(self, text, *_):
+        """Resolve [color=@token] markup against the current palette (KV re-evaluates on theme change)."""
+        return theme.themed(text, self.t)
+
+    def on_busy(self, _, busy):
+        Animation.cancel_all(self, "pulse")
+        if busy:
+            self.pulse = 0
+            anim = Animation(pulse=1, d=0.9, t="in_out_quad") + Animation(pulse=0, d=0.9, t="in_out_quad")
+            anim.repeat = True
+            anim.start(self)
+
     def go(self, name):
+        from kivy.uix.behaviors import ToggleButtonBehavior
+        for w in ToggleButtonBehavior.get_widgets("nav"):
+            w.state = "down" if getattr(w, "screen", "") == name else "normal"
+        self.sm.transition.direction = "left" if ["signals", "robot", "chart", "history"].index(name) > \
+            ["signals", "robot", "chart", "history"].index(self.sm.current) else "right"
         self.sm.current = name
         if name == "chart":
             self.load_chart()
@@ -893,30 +320,31 @@ class SignalsApp(App):
         box = self.root.ids.cards
         box.clear_widgets()
         for s in self.results:
-            c = SignalCard(symbol=s["symbol"])
+            c = SignalCard(symbol=s["symbol"], name=label_of(s["symbol"]) if label_of(s["symbol"]) != s["symbol"] else "")
             if "error" in s:
-                c.side, c.side_color, c.line1 = "ERROR", GREY, s["error"]
+                c.side, c.kind, c.price, c.line1 = "ERROR", "error", "—", s["error"]
                 c.reasons = "Check the internet connection or the symbol name (Settings)."
                 box.add_widget(c)
                 continue
             blocked = s.get("blocked")
             label = s.get("direction", s["side"]) if self.market == "pocket" else s["side"]
             label = "WAIT" if label in ("HOLD", "WAIT") else label
-            c.side = label + (" (blocked)" if blocked and label != "WAIT" else "")
-            c.side_color = AMBER if (blocked and label != "WAIT") else \
-                GREEN if s["side"] == "BUY" else RED if s["side"] == "SELL" else GREY
-            c.conf = s["confidence"]
-            c.line1 = (f"Price [b]{fmt(s['price'])}[/b]   score {s['score']:+.2f}   "
-                       f"confidence [b]{s['confidence']}%[/b]   {s['regime']}")
+            c.side = label + (" · BLOCKED" if blocked and label != "WAIT" else "")
+            c.kind = "warn" if (blocked and label != "WAIT") else \
+                "buy" if s["side"] == "BUY" else "sell" if s["side"] == "SELL" else "wait"
+            c.price = fmt(s["price"])
+            c.conf, c.conf_text = s["confidence"], f"{s['confidence']:g}"
+            meta = f"[color=@muted]score[/color] {s['score']:+.2f}   [color=@muted]regime[/color] {s['regime']}"
             if self.market == "binance":
-                c.line2 = (f"Stop {fmt(s['stop'])}   Target {fmt(s['target'])}   ATR {fmt(s['atr'])}"
-                           if s["side"] != "HOLD" else f"ATR {fmt(s['atr'])}")
+                extra = (f"[color=@muted]stop[/color] {fmt(s['stop'])}   [color=@muted]target[/color] {fmt(s['target'])}"
+                         if s["side"] != "HOLD" else f"[color=@muted]ATR[/color] {fmt(s['atr'])}")
             else:
-                c.line2 = f"Expiry [b]{s['expiry_min']} min[/b]   suggested stake {s['stake']}"
+                extra = f"[color=@muted]expiry[/color] [b]{s['expiry_min']} min[/b]   [color=@muted]stake[/color] {s['stake']}"
                 if s.get("emitted"):
-                    c.line2 += "   [color=33dd77]• new signal[/color]"
+                    extra += "   [color=@green]• new signal[/color]"
                 elif self.tracker.has_open(s["symbol"]):
-                    c.line2 += "   (signal running)"
+                    extra += "   [color=@muted](running)[/color]"
+            c.line1 = meta + "\n" + extra
             why = s["notes"] + s["reasons"][:4]
             c.reasons = " · ".join(why) if why else "No strong setup"
             box.add_widget(c)
@@ -926,7 +354,7 @@ class SignalsApp(App):
             self.stats_text = "Signals only. Spot can't short: SELL = exit / avoid. Tap a card for its chart."
             return
         st = self.tracker.stats(float(self.settings["payout"]) / 100)
-        col = "33dd77" if st["winrate"] > st["breakeven"] else "ff5566"
+        col = "@green" if st["winrate"] > st["breakeven"] else "@red"
         wr = f"[color={col}][b]{st['winrate']}%[/b][/color]" if st["signals"] else "—"
         self.stats_text = (f"Graded signals {st['signals']} · win rate {wr} (break-even {st['breakeven']}%)"
                            f" · simulated P/L {st['pnl']:+.2f} · running {st['pending']}")
@@ -963,7 +391,7 @@ class SignalsApp(App):
     def robot_start(self):
         cfg = self._form_config()
         if cfg.amount <= 0:
-            self.r_test = "[color=ff5566]Enter an amount above 0.[/color]"
+            self.r_test = "[color=@red]Enter an amount above 0.[/color]"
             return
         robot_runner.push_command(self.data_dir, "start", cfg=asdict(cfg), settings=dict(self.settings))
         self.r_running, self.r_trade_text = True, "Starting the background robot…"
@@ -999,7 +427,7 @@ class SignalsApp(App):
                 from jnius import autoclass
                 svc = autoclass(SERVICE_CLASS)
                 act = autoclass("org.kivy.android.PythonActivity").mActivity
-                svc.start(act, "", "Demo robot", "Running in the background", "")
+                svc.start(act, "", APP_NAME, "Demo robot running in the background", "")
             except Exception as e:
                 self.r_log = f"Could not start the background service: {str(e)[:120]}\n" + self.r_log
         elif not (self._thread and self._thread.is_alive()):
@@ -1049,11 +477,11 @@ class SignalsApp(App):
             pkg = act.getPackageName()
             pm = cast("android.os.PowerManager", act.getSystemService(Context.POWER_SERVICE))
             if pm.isIgnoringBatteryOptimizations(pkg):
-                self.r_test = "[color=33dd77]Background running is already allowed.[/color]"
+                self.r_test = "[color=@green]Background running is already allowed.[/color]"
                 return
             act.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + pkg)))
         except Exception as e:
-            self.r_test = f"Open Settings > Apps > Trading Signals > Battery > Unrestricted. ({str(e)[:60]})"
+            self.r_test = f"Open Settings > Apps > TRADE FALCONS > Battery > Unrestricted. ({str(e)[:60]})"
 
     def _robot_ui(self):
         r = self.robot
@@ -1061,17 +489,17 @@ class SignalsApp(App):
         self.r_balance = f"{r.equity():,.2f}"
         pnl = r.session_pnl
         if r.running or r.session_trades:
-            col = "33dd77" if pnl >= 0 else "ff5566"
-            self.r_session = f"[color=999fb0]session[/color]\n[color={col}]{pnl:+.2f}[/color]"
+            arrow = "▲" if pnl > 0 else "▼" if pnl < 0 else "•"
+            self.r_session = f"{arrow}  Session [b]{pnl:+.2f}[/b]   ·   {r.session_trades} trade{'' if r.session_trades == 1 else 's'}"
         else:
-            self.r_session = ""
+            self.r_session = "Start the robot to trade on live prices"
         c = r.cfg
         self.r_stake_text = (f"${c.amount:g}" if c.stake_mode == "fixed" else f"{c.amount:g}% of balance") + \
             f" · {c.expiry_min} min"
         self.r_count_text = f"{r.session_trades}" + (f" / {c.max_trades}" if c.max_trades else "")
         if r.open:
             t = r.open
-            col = "33dd77" if t.direction == "CALL" else "ff5566"
+            col = "@green" if t.direction == "CALL" else "@red"
             self.r_trade_text = (f"[b][color={col}]{t.direction}[/color] {label_of(t.asset)}[/b]  "
                                  f"${t.stake:.2f} @ {t.entry:g}")
         elif not r.running and r.stop_reason:
@@ -1093,13 +521,13 @@ class SignalsApp(App):
             left = max(0, t.due - time.time())
             total = max(1, t.due - t.opened)
             self.r_progress = 1 - left / total
-            self.r_ring_color = GREEN if t.direction == "CALL" else RED
-            self.r_ring_text = (f"[size=30sp][b]{int(left // 60):02d}:{int(left % 60):02d}[/b][/size]\n"
-                                f"[color=999fb0]{'settling…' if left == 0 else 'to expiry'}[/color]")
+            self.r_ring_kind = "green" if t.direction == "CALL" else "red"
+            self.r_ring_text = (f"[size=34sp][b]{int(left // 60):02d}:{int(left % 60):02d}[/b][/size]\n"
+                                f"[color=@muted]{'settling…' if left == 0 else 'to expiry'}[/color]")
         elif self.robot.running:
             self.r_progress = (time.time() % 15) / 15
-            self.r_ring_color = BLUE
-            self.r_ring_text = "[b]Scanning[/b]\n[color=999fb0]next check ≤15s[/color]"
+            self.r_ring_kind = "accent"
+            self.r_ring_text = "[size=18sp][b]Scanning[/b][/size]\n[color=@muted]next check ≤ 15 s[/color]"
         else:
             self.r_progress, self.r_ring_text = 0, ""
 
@@ -1118,17 +546,17 @@ class SignalsApp(App):
                                               model=s.get("model"))
                     W, N = W + res["wins"], N + res["trades"]
                     extra = " (unseen candles only)" if cfg.method == "ai" else ""
-                    lines.append(f"{label_of(a)}: {res['trades']} trades, {res['winrate']}% won{extra}")
+                    lines.append(f"{label_of(a)}: {res['trades']} trade{'' if res['trades'] == 1 else 's'}, {res['winrate']}% won{extra}")
                 except Exception as e:
                     lines.append(f"{label_of(a)}: error {str(e)[:60]}")
             be = round(100 / (1 + cfg.payout), 1)
             kind, why = lab.verdict(W, N, be)
-            col = {"edge": "33dd77", "losing": "ff5566"}.get(kind, "f5a524")
+            col = {"edge": "@green", "losing": "@red"}.get(kind, "@amber")
             head = {"edge": "Statistical edge found", "losing": "This setup loses",
                     "unproven": "No proven edge"}[kind]
             wr = round(100 * W / N, 1) if N else 0
-            txt = (f"[b][color={col}]{head}[/color][/b]\nTotal {N} trades · {wr}% won · break-even {be}%\n"
-                   f"{why}\n[color=999fb0]" + "\n".join(lines) +
+            txt = (f"[b][color={col}]{head}[/color][/b]\nTotal {N} trade{'' if N == 1 else 's'} · {wr}% won · break-even {be}%\n"
+                   f"{why}\n[color=@muted]" + "\n".join(lines) +
                    "\nPast results don't guarantee future ones.[/color]")
             Clock.schedule_once(lambda dt: setattr(self, "r_test", txt))
         threading.Thread(target=work, daemon=True).start()
@@ -1181,15 +609,14 @@ class SignalsApp(App):
         t = self.robot.open
         self.chart.entry = t.entry if (t and t.asset == sym) else 0
         self.chart.bars = s["bars"]
-        col = "33dd77" if s["side"] == "BUY" else "ff5566" if s["side"] == "SELL" else "999fb0"
+        col = "@green" if s["side"] == "BUY" else "@red" if s["side"] == "SELL" else "@muted"
         side = {"BUY": "BUY / CALL", "SELL": "SELL / PUT"}.get(s["side"], "WAIT")
         kind, why = lab.verdict(res["wins"], res["trades"], res["breakeven"])
-        self.c_info = (f"Now: [b][color={col}]{side}[/color][/b]  confidence {s['confidence']}%  ·  "
-                       f"{' · '.join(s['reasons'][:3])}\n"
-                       f"[color=999fb0]Arrows = past {lab.METHOD_TITLES[s['method']]} signals. "
-                       f"Over the loaded candles ({s['horizon']}-candle expiry): {res['trades']} trades, "
-                       f"{res['winrate']}% won vs {res['breakeven']}% break-even — {why}. "
-                       f"Yellow dashed line = open robot trade.[/color]")
+        self.c_now = (f"[b][color={col}]{side}[/color][/b]   [color=@muted]confidence[/color] [b]{s['confidence']}%[/b]"
+                      f"\n[size=12sp][color=@muted]{' · '.join(s['reasons'][:3])}[/color][/size]")
+        self.c_info = (f"Arrows mark past {lab.METHOD_TITLES[s['method']]} signals. On these candles "
+                       f"({s['horizon']}-candle expiry): {res['trades']} trade{'' if res['trades'] == 1 else 's'}, {res['winrate']}% won vs "
+                       f"{res['breakeven']}% break-even — {why}. Amber dashed line = open robot trade.")
 
     # ================================================================ HISTORY
     def _history_ui(self):
@@ -1197,10 +624,10 @@ class SignalsApp(App):
         st = r.stats()
         if st["trades"]:
             kind, why = lab.verdict(st["wins"], st["trades"], st["breakeven"])
-            col = "33dd77" if st["pnl"] >= 0 else "ff5566"
-            self.h_robot = (f"{st['trades']} trades · {st['winrate']}% won (break-even {st['breakeven']}%)\n"
+            col = "@green" if st["pnl"] >= 0 else "@red"
+            self.h_robot = (f"{st['trades']} trade{'' if st['trades'] == 1 else 's'} · {st['winrate']}% won (break-even {st['breakeven']}%)\n"
                             f"Total P/L [b][color={col}]{st['pnl']:+.2f}[/color][/b] · balance ${r.balance:,.2f}\n"
-                            f"[color=999fb0]{why}[/color]")
+                            f"[color=@muted]{why}[/color]")
         else:
             self.h_robot = "No demo trades yet. Start the robot from the Robot tab."
         self.h_curve = r.equity_curve()
@@ -1210,7 +637,7 @@ class SignalsApp(App):
                          "No graded Pocket signals yet (Signals tab, Pocket Option).")
         rows = []
         for t in reversed(r.history[-40:]):
-            col = {"WIN": "33dd77", "LOSS": "ff5566"}.get(t.result, "999fb0")
+            col = {"WIN": "@green", "LOSS": "@red"}.get(t.result, "@muted")
             rows.append(f"{time.strftime('%d/%m %H:%M', time.localtime(t.opened))}  {t.direction:4} "
                         f"{label_of(t.asset):10}  [color={col}]{t.result} {t.pnl:+.2f}[/color]  "
                         f"{lab.METHOD_TITLES.get(t.method, t.method)}")
@@ -1223,20 +650,25 @@ class SignalsApp(App):
         self._history_ui()
 
     # ================================================================ pickers
-    def open_asset_picker(self, target):
-        from kivy.uix.button import Button
+    def _popup(self, title, content, size=(0.94, 0.88), dismissable=True):
+        pop = Factory.ThemedPopup(title=title, content=content, size_hint=size, auto_dismiss=dismissable)
+        return pop
+
+    def _list(self):
         from kivy.uix.scrollview import ScrollView
-        from kivy.uix.textinput import TextInput
-        outer = BoxLayout(orientation="vertical", spacing=dp(8))
-        search = TextInput(hint_text="Search or type a symbol (e.g. AVAX/USDT, NZDUSD=X)", multiline=False,
-                           size_hint_y=None, height=dp(44), font_size="14sp")
-        outer.add_widget(search)
-        lst = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(4))
+        lst = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(8), padding=(0, dp(8)))
         lst.bind(minimum_height=lst.setter("height"))
-        sv = ScrollView()
+        sv = ScrollView(do_scroll_x=False, bar_width=dp(3))
         sv.add_widget(lst)
+        return sv, lst
+
+    def open_asset_picker(self, target):
+        outer = BoxLayout(orientation="vertical", spacing=dp(10), padding=(0, dp(10), 0, 0))
+        search = Factory.Input(hint_text="Search or type a symbol (AVAX/USDT, NZDUSD=X)")
+        outer.add_widget(search)
+        sv, lst = self._list()
         outer.add_widget(sv)
-        pop = Popup(title="Trading asset", content=outer, size_hint=(0.95, 0.9))
+        pop = self._popup("Trading asset", outer)
 
         def choose(sym):
             pop.dismiss()
@@ -1249,110 +681,103 @@ class SignalsApp(App):
         def fill(*_):
             q = search.text.strip().lower()
             lst.clear_widgets()
+            current = self.r_asset if target == "robot" else self.c_symbol
             if target == "robot" and not q:
-                b = Button(text="[b]Auto selection[/b]\n[color=999fb0]trades the asset with the strongest signal "
-                                "in your watchlist (Settings, Pocket assets)[/color]", markup=True,
-                           size_hint_y=None, height=dp(64), background_normal="",
-                           background_color=(0.20, 0.47, 0.96, 1) if self.r_asset == "AUTO" else (0.15, 0.17, 0.22, 1),
-                           halign="left", valign="middle", font_size="13sp")
-                b.bind(size=lambda w, *_: setattr(w, "text_size", (w.width - dp(20), None)))
-                b.bind(on_release=lambda *_: choose("AUTO"))
-                lst.add_widget(b)
+                it = make('ListItem', title="Auto selection", selected=current == "AUTO",
+                                      subtitle="Trades the asset with the strongest signal in your watchlist "
+                                               "(Settings, Pocket assets).")
+                it.bind(on_release=lambda *_: choose("AUTO"))
+                lst.add_widget(it)
             items = [u for u in UNIVERSE if q in u[0].lower() or q in u[1].lower()]
             if q and not items:
-                items = [(search.text.strip().upper(), "custom symbol", "Custom")]
-            current = self.r_asset if target == "robot" else self.c_symbol
+                items = [(search.text.strip().upper(), "Custom symbol", "Custom")]
             for sym, name, group in items:
-                b = Button(text=f"[b]{name}[/b]   [color=999fb0]{sym} · {group}[/color]", markup=True,
-                           size_hint_y=None, height=dp(48), background_normal="",
-                           background_color=(0.20, 0.47, 0.96, 1) if sym == current else (0.15, 0.17, 0.22, 1),
-                           halign="left", valign="middle", font_size="14sp")
-                b.bind(size=lambda w, *_: setattr(w, "text_size", (w.width - dp(20), None)))
-                b.bind(on_release=lambda _b, s=sym: choose(s))
-                lst.add_widget(b)
+                it = make('ListItem', title=name, subtitle=f"{sym}  ·  {group}", selected=sym == current)
+                it.bind(on_release=lambda _i, s_=sym: choose(s_))
+                lst.add_widget(it)
         search.bind(text=fill)
         fill()
         pop.open()
 
     def open_method_picker(self, target="robot"):
-        from kivy.uix.button import Button
-        from kivy.uix.scrollview import ScrollView
-        lst = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(6))
-        lst.bind(minimum_height=lst.setter("height"))
-        sv = ScrollView()
-        sv.add_widget(lst)
-        pop = Popup(title="Indicator", content=sv, size_hint=(0.95, 0.9))
+        sv, lst = self._list()
+        pop = self._popup("Indicator", sv)
         current = self.r_method if target == "robot" else self.c_method
         for key, title, desc in lab.METHODS:
-            b = Button(text=f"[b]{title}[/b]\n[color=b0b5c3]{desc}[/color]", markup=True, size_hint_y=None,
-                       height=dp(78), background_normal="", halign="left", valign="middle", font_size="13sp",
-                       background_color=(0.20, 0.47, 0.96, 1) if key == current else (0.15, 0.17, 0.22, 1))
-            b.bind(size=lambda w, *_: setattr(w, "text_size", (w.width - dp(20), None)))
+            it = make('ListItem', title=title, subtitle=desc, selected=key == current)
 
-            def pick(_b, k=key):
+            def pick(_i, k=key):
                 pop.dismiss()
                 if target == "robot":
                     self.set_robot_method(k)
                 else:
                     self.c_method, self.c_method_title = k, lab.METHOD_TITLES[k]
                     self.load_chart()
-            b.bind(on_release=pick)
-            lst.add_widget(b)
+            it.bind(on_release=pick)
+            lst.add_widget(it)
         pop.open()
 
-    # ================================================================ popups
     def _show_disclaimer(self):
-        from kivy.uix.button import Button
-        box = BoxLayout(orientation="vertical", padding=dp(12), spacing=dp(10))
-        box.add_widget(Factory.WrapLabel(font_size="14sp", text=(
-            "[b]Risk warning[/b]\n\nNo indicator — and no 'AI' — predicts the market with certainty. "
-            "These are statistical signals and they can and do lose.\n\n"
-            "At 85% payout you need to win more than 54% of trades just to break even. "
-            "The app measures every indicator on real candles and tells you when an edge is not proven.\n\n"
-            "The demo robot uses virtual money only. The app never trades on a real account and "
-            "never asks for API keys.")))
+        from kivy.uix.image import Image
+        box = BoxLayout(orientation="vertical", padding=(0, dp(12), 0, 0), spacing=dp(14))
+        box.add_widget(Image(source=os.path.join(HERE, "assets", "eagle.jpg"), fit_mode="cover",
+                             size_hint_y=None, height=dp(150)))
+        box.add_widget(Factory.Txt(text="Welcome to TRADE [b]FALCONS[/b]", font_size="19sp"))
+        box.add_widget(Factory.Txt(font_size="13.5sp", text=self.th(
+            "No indicator — and no AI — predicts the market with certainty. These are statistical signals "
+            "and they can and do lose.\n\n"
+            "[color=@muted]At 85% payout you must win more than 54% of trades just to break even. The app "
+            "measures every indicator on real candles and tells you when an edge is not proven.\n\n"
+            "The demo robot uses virtual money only. The app never trades on a real account and never asks "
+            "for API keys.[/color]")))
         box.add_widget(Factory.Widget())
-        btn = Button(text="I understand", size_hint_y=None, height=dp(48), background_normal="",
-                     background_color=BLUE, bold=True)
+        btn = Factory.PrimaryButton(text="I understand")
         box.add_widget(btn)
-        pop = Popup(title="Trading Signals", content=box, size_hint=(0.92, 0.75), auto_dismiss=False)
+        pop = self._popup("Risk warning", box, size=(0.92, 0.86), dismissable=False)
         btn.bind(on_release=lambda *_: (self.store.put("accepted", v=True), pop.dismiss()))
         pop.open()
 
     def open_settings_popup(self):
-        from kivy.uix.button import Button
-        from kivy.uix.checkbox import CheckBox
-        from kivy.uix.label import Label
         from kivy.uix.scrollview import ScrollView
-        fields = [("binance_symbols", "Binance symbols"), ("pocket_assets", "Pocket assets /\nrobot watchlist"),
-                  ("payout", "Payout %"), ("balance", "Balance (stake calc)"),
-                  ("risk_pct", "Risk per trade %"), ("fee_pct", "Binance fee % per side"),
-                  ("session_start", "Scalp session start\n(UTC hour)"), ("session_end", "Scalp session end\n(UTC hour)"),
-                  ("data_host", "Binance data host")]
-        form = BoxLayout(orientation="vertical", spacing=dp(6), padding=dp(6), size_hint_y=None)
+        fields = [("binance_symbols", "BINANCE SYMBOLS"), ("pocket_assets", "POCKET ASSETS / ROBOT WATCHLIST"),
+                  ("payout", "PAYOUT %"), ("balance", "BALANCE FOR STAKE CALC"),
+                  ("risk_pct", "RISK PER TRADE %"), ("fee_pct", "BINANCE FEE % PER SIDE"),
+                  ("session_start", "SCALP SESSION START (UTC HOUR)"), ("session_end", "SCALP SESSION END (UTC HOUR)"),
+                  ("data_host", "BINANCE DATA HOST")]
+        form = BoxLayout(orientation="vertical", spacing=dp(14), padding=(dp(2), dp(12)), size_hint_y=None)
         form.bind(minimum_height=form.setter("height"))
-        widgets_ = {}
+        choice = {"theme": self.settings.get("theme", "system"), "notify": bool(self.settings.get("notify"))}
+
+        def segment(title, options, key):
+            form.add_widget(Factory.Overline(text=title))
+            seg = Factory.Segmented()
+            for value, label in options:
+                b = Factory.Seg(text=label, group=f"set_{key}", state="down" if choice[key] == value else "normal")
+                b.bind(on_release=lambda _b, v=value: choice.__setitem__(key, v))
+                seg.add_widget(b)
+            form.add_widget(seg)
+        segment("APPEARANCE", [("system", "System"), ("dark", "Dark"), ("light", "Light")], "theme")
+        segment("NOTIFICATIONS", [(True, "On"), (False, "Off")], "notify")
+        inputs = {}
         for key, label in fields:
-            f = Factory.Field()
-            f.label, f.value = label, str(self.settings[key])
-            widgets_[key] = f
+            f = make('Field', label=label, value=str(self.settings[key]))
+            if key in ("binance_symbols", "pocket_assets"):         # long lists: wrap on two lines
+                for w in f.children:
+                    if hasattr(w, "multiline"):
+                        w.multiline, w.height = True, dp(74)
+                        w.padding = [dp(14), dp(12)]
+            inputs[key] = f
             form.add_widget(f)
-        row = BoxLayout(size_hint_y=None, height=dp(44))
-        row.add_widget(Label(text="Notifications", size_hint_x=0.5, font_size="13sp"))
-        cb = CheckBox(active=bool(self.settings.get("notify")))
-        row.add_widget(cb)
-        form.add_widget(row)
-        sv = ScrollView()
+        sv = ScrollView(do_scroll_x=False, bar_width=dp(3))
         sv.add_widget(form)
-        outer = BoxLayout(orientation="vertical", spacing=dp(8))
+        outer = BoxLayout(orientation="vertical", spacing=dp(10))
         outer.add_widget(sv)
-        save = Button(text="Save", size_hint_y=None, height=dp(48), background_normal="",
-                      background_color=BLUE, bold=True)
+        save = Factory.PrimaryButton(text="Save")
         outer.add_widget(save)
-        pop = Popup(title="Settings", content=outer, size_hint=(0.95, 0.9))
+        pop = self._popup("Settings", outer, size=(0.95, 0.92))
 
         def do_save(*_):
-            for k, w in widgets_.items():
+            for k, w in inputs.items():
                 val = w.value.strip()
                 if k not in ("binance_symbols", "pocket_assets", "data_host"):
                     try:
@@ -1360,7 +785,8 @@ class SignalsApp(App):
                     except ValueError:
                         val = DEFAULTS[k]
                 self.settings[k] = val or DEFAULTS[k]
-            self.settings["notify"] = cb.active
+            self.settings["notify"] = choice["notify"]
+            self.apply_theme(choice["theme"], save=False)
             self.store.put("settings", v=self.settings)
             if robot_runner.is_active(self.state):
                 robot_runner.push_command(self.data_dir, "settings", settings=dict(self.settings))
@@ -1371,6 +797,14 @@ class SignalsApp(App):
 
         save.bind(on_release=do_save)
         pop.open()
+
+        def show_starts(*_):                     # long values: show their beginning, not their end
+            for f in inputs.values():
+                for w in f.children:
+                    if hasattr(w, "scroll_x"):
+                        w.cursor, w.scroll_x = (0, 0), 0
+                        w._trigger_update_graphics()
+        Clock.schedule_once(show_starts, 0.35)
 
     # ================================================================ android
     def _ask_notification_permission(self):
@@ -1383,7 +817,7 @@ class SignalsApp(App):
     def _notify(self, title, message):
         try:
             from plyer import notification
-            notification.notify(title=title, message=message, app_name="Trading Signals", timeout=10)
+            notification.notify(title=title, message=message, app_name=APP_NAME, timeout=10)
         except Exception:
             pass
 
