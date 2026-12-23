@@ -54,7 +54,8 @@ UNIVERSE = [  # symbol, label, group
 ]
 LABELS = {s: l for s, l, _ in UNIVERSE}
 APP_NAME = "TRADE FALCONS"
-APP_VERSION = "1.3.3"          # keep in step with buildozer.spec
+APP_VERSION = "1.3.4"
+WELCOME_KEY = "welcome_v2"     # bump to show the welcome screen again after an update          # keep in step with buildozer.spec
 
 
 def app_version():
@@ -216,7 +217,7 @@ class SignalsApp(App):
             if sp.parent:
                 sp.parent.remove_widget(sp)
             self._splash = None
-            if not self.store.exists("accepted"):
+            if not self.store.exists(WELCOME_KEY):
                 self._show_disclaimer()
         Animation(zoom=1.08, d=0.5, t="out_quad").start(sp)
         anim = Animation(opacity=0, d=0.5, t="in_quad")
@@ -756,7 +757,12 @@ class SignalsApp(App):
         box = BoxLayout(orientation="vertical", padding=(0, dp(12), 0, 0), spacing=dp(14))
         box.add_widget(Image(source=os.path.join(HERE, "assets", "eagle.jpg"), fit_mode="cover",
                              size_hint_y=None, height=dp(150)))
-        box.add_widget(Factory.Txt(text="Welcome to TRADE [b]FALCONS[/b]", font_size="19sp"))
+        head = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(4))
+        head.bind(minimum_height=head.setter("height"))
+        head.add_widget(Factory.Txt(text="Welcome to TRADE [b]FALCONS[/b]", font_size="19sp"))
+        head.add_widget(Factory.Txt(text=self.th("[color=@muted]Made By[/color]  [b]Eng. Samer Awad[/b]"),
+                                    font_size="12.5sp"))
+        box.add_widget(head)
         box.add_widget(Factory.Txt(font_size="13.5sp", text=self.th(
             "No indicator — and no AI — predicts the market with certainty. These are statistical signals "
             "and they can and do lose.\n\n"
@@ -768,7 +774,8 @@ class SignalsApp(App):
         btn = Factory.PrimaryButton(text="I understand")
         box.add_widget(btn)
         pop = self._popup("Risk warning", box, size=(0.92, 0.86), dismissable=False)
-        btn.bind(on_release=lambda *_: (self.store.put("accepted", v=True), pop.dismiss()))
+        btn.bind(on_release=lambda *_: (self.store.put("accepted", v=True), self.store.put(WELCOME_KEY, v=True),
+                                        pop.dismiss()))
         pop.open()
 
     def open_settings_popup(self):
