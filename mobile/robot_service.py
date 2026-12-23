@@ -1,0 +1,93 @@
+"""Android foreground service: keeps the demo robot trading while the app is
+closed or the screen is off. Started by main.py (ServiceRobot.start), stops
+itself when the robot is stopped and no trade is open.
+
+Declared in buildozer.spec:
+    services = Robot:robot_service.py:foreground:sticky:foregroundServiceType=dataSync
+"""
+import os
+import time
+
+from jnius import autoclass, cast
+
+import lab
+from robot_runner import Runner
+
+PythonService = autoclass("org.kivy.android.PythonService")
+PythonActivity = autoclass("org.kivy.android.PythonActivity")
+Context = autoclass("android.content.Context")
+Intent = autoclass("android.content.Intent")
+PendingIntent = autoclass("android.app.PendingIntent")
+NotificationManager = autoclass("android.app.NotificationManager")
+NotificationChannel = autoclass("android.app.NotificationChannel")
+Builder = autoclass("android.app.Notification$Builder")
+PowerManager = autoclass("android.os.PowerManager")
+JString = autoclass("java.lang.String")
+
+service = PythonService.mService
+ctx = service.getApplicationContext()
+manager = cast("android.app.NotificationManager", ctx.getSystemService(Context.NOTIFICATION_SERVICE))
+ICON = ctx.getApplicationInfo().icon
+STATUS_ID = 1                       # = getServiceId(): replaces the foreground notification
+STATUS_CHANNEL = "org.kivy.p4a1"    # channel created by PythonService for service id 1
+TRADES_CHANNEL = "robot_trades"
+manager.createNotificationChannel(
+    NotificationChannel(TRADES_CHANNEL, JString("Robot trades"), NotificationManager.IMPORTANCE_DEFAULT))
+
+_open_app = PendingIntent.getActivity(ctx, 0, Intent(ctx, PythonActivity),
+                                      PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)
+_next_id = [100]
+
+
+def _builder(channel, title, text):
+    b = Builder(ctx, channel)
+    b.setContentTitle(JString(title))
+    b.setContentText(JString(text))
+    b.setSmallIcon(ICON)
+    b.setContentIntent(_open_app)
+    return b
+
+
+def notify(title, text):
+    b = _builder(TRADES_CHANNEL, title, text)
+    b.setAutoCancel(True)
+    _next_id[0] = 100 + (_next_id[0] - 99) % 50       # keep at most 50 in the shade
+    manager.notify(_next_id[0], b.build())
+
+
+def status(robot):
+    t = robot.open
+    if t:
+        title = f"{t.direction} {lab.METHOD_TITLES.get(t.method, t.method)} · {t.asset} ${t.stake:.2f}"
+    elif robot.running:
+        title = "Demo robot scanning for a signal"
+    else:
+        title = "Demo robot stopping"
+    text = f"Balance ${robot.equity():,.2f} · session {robot.session_pnl:+.2f} · {robot.session_trades} trades"
+    b = _builder(STATUS_CHANNEL, title, text)
+    b.setOngoing(True)
+    b.setOnlyAlertOnce(True)
+    if t:                                   # Android draws a live countdown to expiry
+        b.setWhen(int(t.due * 1000))
+        b.setUsesChronometer(True)
+        b.setChronometerCountDown(True)
+        b.setShowWhen(True)
+    manager.notify(STATUS_ID, b.build())
+
+
+def main():
+    data_dir = os.environ.get("ANDROID_PRIVATE") or ctx.getFilesDir().getAbsolutePath()
+    pm = cast("android.os.PowerManager", ctx.getSystemService(Context.POWER_SERVICE))
+    lock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, JString("TradingSignals:robot"))
+    lock.acquire()
+    try:
+        runner = Runner(data_dir, notify=notify, status=status)
+        status(runner.robot)
+        runner.loop(exit_when_idle=True)
+    finally:
+        if lock.isHeld():
+            lock.release()
+        time.sleep(0.2)
+
+
+main()

@@ -1,0 +1,182 @@
+"""Runs the demo robot. One executor at a time owns robot.json:
+  - on Android: the background foreground-service (robot_service.py), alive even
+    when the app is closed;
+  - on desktop: a thread inside the app.
+The UI never writes robot.json. It sends commands as small files in cmds/ and
+reads robot.json to display the state. No Kivy imports here.
+"""
+from __future__ import annotations
+
+import json
+import os
+import time
+import uuid
+
+import lab
+from robot import DemoRobot, RobotConfig
+
+STATE_FILE = "robot.json"
+CMD_DIR = "robot_cmds"
+CYCLE_SECONDS = 15
+LOG_LINES = 30
+
+
+def _write_json(path: str, data) -> None:
+    tmp = f"{path}.{uuid.uuid4().hex}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f)
+    os.replace(tmp, path)          # atomic: readers never see half a file
+
+
+def read_state(data_dir: str) -> dict:
+    try:
+        with open(os.path.join(data_dir, STATE_FILE), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def write_state(data_dir: str, state: dict) -> None:
+    os.makedirs(data_dir, exist_ok=True)
+    _write_json(os.path.join(data_dir, STATE_FILE), state)
+
+
+def push_command(data_dir: str, cmd: str, **kw) -> None:
+    d = os.path.join(data_dir, CMD_DIR)
+    os.makedirs(d, exist_ok=True)
+    _write_json(os.path.join(d, f"{time.time():.6f}_{uuid.uuid4().hex[:6]}.json"), {"cmd": cmd, **kw})
+
+
+def robot_from_state(state: dict) -> DemoRobot:
+    return DemoRobot.from_dict(state["robot"]) if state.get("robot") else DemoRobot()
+
+
+def is_active(state: dict) -> bool:
+    r = state.get("robot") or {}
+    return bool(r.get("running") or r.get("open"))
+
+
+class Runner:
+    def __init__(self, data_dir: str, notify=None, status=None):
+        self.dir = data_dir
+        self.notify = notify or (lambda title, msg: None)
+        self.status = status or (lambda robot: None)
+        self.models: dict = {}
+        state = read_state(data_dir)
+        self.robot = robot_from_state(state)
+        self.settings = state.get("settings", {})
+        self.log = state.get("log", [])
+        self.last_cycle = 0.0
+
+    # ---------------------------------------------------------------- state
+    def save(self) -> None:
+        write_state(self.dir, {"robot": self.robot.to_dict(), "settings": self.settings,
+                               "log": self.log[:LOG_LINES], "heartbeat": time.time(), "pid": os.getpid()})
+
+    def _log(self, line: str) -> None:
+        self.log = [time.strftime("%H:%M:%S") + "  " + line] + self.log[:LOG_LINES - 1]
+
+    # ---------------------------------------------------------------- commands
+    def apply_commands(self) -> bool:
+        d = os.path.join(self.dir, CMD_DIR)
+        try:
+            names = sorted(n for n in os.listdir(d) if n.endswith(".json") and not n.endswith(".tmp"))
+        except OSError:
+            return False
+        changed = False
+        for n in names:
+            p = os.path.join(d, n)
+            try:
+                with open(p, encoding="utf-8") as f:
+                    c = json.load(f)
+            except (OSError, ValueError):
+                c = {}
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+            changed |= self._apply(c)
+        return changed
+
+    def _apply(self, c: dict) -> bool:
+        cmd = c.get("cmd")
+        if cmd == "start":
+            known = RobotConfig.__dataclass_fields__
+            cfg = RobotConfig(**{k: v for k, v in c.get("cfg", {}).items() if k in known})
+            self.settings = c.get("settings", self.settings)
+            self.robot.start(cfg)
+            self._log(f"Robot started — {lab.METHOD_TITLES.get(cfg.method, cfg.method)}, {cfg.expiry_min} min, "
+                      f"{'auto asset' if cfg.asset == 'AUTO' else cfg.asset}")
+            self.last_cycle = 0.0          # analyse right away
+        elif cmd == "stop":
+            self.robot.stop("stopped by you")
+            self._log("Robot stopped by you" + (" — the open trade will still be settled" if self.robot.open else ""))
+        elif cmd == "reset":
+            self.robot.reset(float(c.get("balance", 1000.0)))
+            self.log = []
+        elif cmd == "settings":
+            self.settings = c.get("settings", self.settings)
+        else:
+            return False
+        return True
+
+    # ---------------------------------------------------------------- trading cycle
+    def due(self, now: float) -> bool:
+        if not (self.robot.running or self.robot.open):
+            return False
+        if now - self.last_cycle >= CYCLE_SECONDS:
+            return True
+        # just after a 1-minute candle closes
+        return int(now) % 60 == 3 and now - self.last_cycle > 2
+
+    def cycle(self) -> list:
+        r = self.robot
+        self.last_cycle = time.time()
+        assets = {r.open.asset} if r.open else set()
+        if r.running:
+            assets |= set(r.cfg.watchlist if r.cfg.asset == "AUTO" else [r.cfg.asset])
+        sigs = {}
+        for a in sorted(assets):
+            try:
+                sigs[a] = lab.analyze(a, r.cfg.method, r.cfg.mode, r.cfg.expiry_min, self.settings, self.models)
+            except Exception as e:  # network, parsing, …
+                sigs[a] = {"error": str(e)[:120]}
+        events = r.step(sigs)
+        errs = [f"{a}: {s['error']}" for a, s in sigs.items() if "error" in s]
+        if errs and not events:
+            self._log("Data error — " + errs[0])
+        for e in events:
+            self._log(e)
+            if self.settings.get("notify", True):
+                self.notify("Demo robot", e)
+        return events
+
+    def tick(self, now: float | None = None) -> bool:
+        """One pass: commands, then a trading cycle when due. Returns True if state changed."""
+        now = now or time.time()
+        changed = self.apply_commands()
+        if self.due(now):
+            self.cycle()
+            changed = True
+        if changed:
+            self.save()
+            self.status(self.robot)
+        return changed
+
+    def loop(self, should_continue=lambda: True, exit_when_idle: bool = False) -> None:
+        self.save()
+        idle_since = None
+        while should_continue():
+            try:
+                self.tick()
+            except Exception as e:  # never let one bad cycle kill the service
+                self._log(f"Robot error: {str(e)[:100]}")
+                self.save()
+            if exit_when_idle:
+                if self.robot.running or self.robot.open:
+                    idle_since = None
+                else:
+                    idle_since = idle_since or time.time()
+                    if time.time() - idle_since > 5:   # let a quick re-start command arrive
+                        return
+            time.sleep(1)
