@@ -486,6 +486,59 @@
         size_hint_y: None
         height: dp(16)
 
+# ============================================================== about (settings)
+<AboutCard@BoxLayout>:
+    version: ''
+    orientation: 'vertical'
+    size_hint_y: None
+    height: self.minimum_height
+    padding: dp(16), dp(16)
+    spacing: dp(10)
+    canvas.before:
+        Color:
+            rgba: app.t['surface2']
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(16)]
+    BoxLayout:
+        size_hint_y: None
+        height: dp(48)
+        spacing: dp(12)
+        Image:
+            source: 'assets/badge.png'
+            size_hint: None, None
+            size: dp(48), dp(48)
+            fit_mode: 'contain'
+        BoxLayout:
+            orientation: 'vertical'
+            TLabel:
+                text: 'TRADE [b]FALCONS[/b]'
+                markup: True
+                font_size: '16sp'
+                text_size: self.size
+                halign: 'left'
+                valign: 'bottom'
+            Label:
+                text: 'SMART TRADING  ·  v' + root.version
+                color: app.t['muted']
+                font_size: '10.5sp'
+                text_size: self.size
+                halign: 'left'
+                valign: 'top'
+    Divider:
+    BoxLayout:
+        size_hint_y: None
+        height: dp(22)
+        Label:
+            text: app.th('[color=@muted]Made By[/color]  [b]Eng. Samer Awad[/b]', app.t)
+            markup: True
+            color: app.t['text']
+            font_size: '13sp'
+            text_size: self.size
+            halign: 'center'
+            valign: 'middle'
+
 # ============================================================== launch screen
 # Same artwork as Android's presplash (presplash.png, FIT_CENTER on #030A1C), so the
 # hand-over from Android to the app is invisible; then it zooms and fades away.

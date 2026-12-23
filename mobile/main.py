@@ -54,6 +54,16 @@ UNIVERSE = [  # symbol, label, group
 ]
 LABELS = {s: l for s, l, _ in UNIVERSE}
 APP_NAME = "TRADE FALCONS"
+APP_VERSION = "1.3.3"          # keep in step with buildozer.spec
+
+
+def app_version():
+    try:
+        from jnius import autoclass
+        act = autoclass("org.kivy.android.PythonActivity").mActivity
+        return act.getPackageManager().getPackageInfo(act.getPackageName(), 0).versionName
+    except Exception:
+        return APP_VERSION
 HERE = os.path.dirname(os.path.abspath(__file__))
 theme.register_fonts()
 
@@ -792,6 +802,8 @@ class SignalsApp(App):
                         w.padding = [dp(14), dp(12)]
             inputs[key] = f
             form.add_widget(f)
+        form.add_widget(Factory.Overline(text="ABOUT"))
+        form.add_widget(make("AboutCard", version=app_version()))
         sv = ScrollView(do_scroll_x=False, bar_width=dp(3))
         sv.add_widget(form)
         outer = BoxLayout(orientation="vertical", spacing=dp(10))
