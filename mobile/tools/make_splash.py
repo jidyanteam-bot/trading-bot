@@ -75,6 +75,19 @@ def main():
     tag, sp = "SMART TRADING", 14
     draw_spaced(d, cx - text_width(d, tag, f_tag, sp) / 2, y + 128, tag, f_tag, (125, 160, 215), sp)
 
+    # credit line at the bottom: short accent rule, then the signature in small type
+    credit = "Made By Eng. Samer Awad"
+    f_credit = ImageFont.truetype(os.path.join(FONTS, "Montserrat-Regular.ttf"), 30)
+    f_name = ImageFont.truetype(os.path.join(FONTS, "Montserrat-SemiBold.ttf"), 30)
+    yc = int(H * 0.905)
+    d.rounded_rectangle((cx - 28, yc - 34, cx + 28, yc - 30), radius=2, fill=(47, 128, 237))
+    pre, name = "Made By ", "Eng. Samer Awad"
+    wp, wn = d.textlength(pre, font=f_credit), d.textlength(name, font=f_name)
+    xc = cx - (wp + wn) / 2
+    d.text((xc, yc), pre, font=f_credit, fill=(110, 130, 165))
+    d.text((xc + wp, yc), name, font=f_name, fill=(190, 205, 230))
+    assert credit == pre + name
+
     # guarantee seamless edges: blend the outer 12 % into EDGE
     fade = Image.new("L", (W, H), 0)
     fd = ImageDraw.Draw(fade)
