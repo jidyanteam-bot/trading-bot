@@ -1202,6 +1202,10 @@ BoxLayout:
                                     text: tr('Connecting…') if app.live_busy else tr('Connect')
                                     disabled: app.live_busy
                                     on_release: app.live_connect(live_key.text, live_secret.text)
+                                SecondaryButton:
+                                    text: tr('Check connection')
+                                    height: dp(44)
+                                    on_release: app.live_diagnose()
                                 Txt:
                                     text: app.th(app.live_msg, app.t)
                                     font_size: '13sp'

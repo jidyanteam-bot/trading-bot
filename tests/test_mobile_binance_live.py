@@ -147,3 +147,22 @@ def test_buy_is_never_sent_twice_on_a_dropped_connection(monkeypatch):
         assert e.value.code == -1 and state["n"] == 1 and "may have been placed" in e.value.msg
     finally:
         f.stop()
+
+
+def test_diagnose_report(monkeypatch):
+    f = FakeBinance(usdt=10)
+    try:
+        monkeypatch.setattr(bl, "LIVE", f.url)
+        monkeypatch.setattr(bl, "TESTNET", "http://127.0.0.1:9")          # testnet unreachable
+        orig = bl.Client.__init__
+
+        def init(self, key, secret, testnet=True, base=None, timeout=10):
+            orig(self, key, secret, testnet, base if base and "data-api" not in base else (f.url if base else None), 2)
+        monkeypatch.setattr(bl.Client, "__init__", init)
+        rep = {step: (good, detail) for step, good, detail in bl.diagnose(f.key, f.secret)}
+        assert rep["Internet"][0] and rep["Binance (real)"][0] and not rep["Binance Testnet"][0]
+        assert rep["Key format"][0] and rep["Key on real Binance"][0] and not rep["Key on Testnet"][0]
+        rep = {step: (good, detail) for step, good, detail in bl.diagnose("short", "x")}
+        assert not rep["Key format"][0] and "Key on real Binance" not in rep
+    finally:
+        f.stop()

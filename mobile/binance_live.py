@@ -336,3 +336,60 @@ def explain(e: Exception) -> str:
                  -1013: "Order size does not meet Binance rules", 451: "Binance is not available from this location"}
         return known.get(e.code, e.msg)
     return str(e)[:160]
+
+
+def diagnose(key: str, secret: str, timeout: int = 8) -> list:
+    """Step-by-step connection report: [(step, ok, detail)], every check run at once."""
+    from concurrent.futures import ThreadPoolExecutor
+    k, s = "".join(str(key or "").split()), "".join(str(secret or "").split())
+
+    def ping(base):
+        c = Client("", "", base=base, timeout=timeout)
+        t0 = time.time()
+        srv = c._req("GET", "/api/v3/time")["serverTime"]
+        rtt = time.time() - t0
+        return rtt, srv / 1000 - (t0 + rtt / 2)
+
+    def key_on(testnet):
+        c = Client(k, s, testnet=testnet, timeout=timeout)
+        return c.connect()
+
+    def fmt_err(e):
+        return explain(e) if isinstance(e, BinanceError) else str(e)[:120]
+
+    jobs = {"internet": lambda: Client("", "", base="https://data-api.binance.vision", timeout=timeout)._req("GET", "/api/v3/ping"),
+            "live": lambda: ping(LIVE), "testnet": lambda: ping(TESTNET)}
+    fmt_ok = len(k) == 64 and len(s) == 64 and k.isalnum() and s.isalnum() and k.isascii() and s.isascii()
+    if fmt_ok:
+        jobs["key_testnet"] = lambda: key_on(True)
+        jobs["key_live"] = lambda: key_on(False)
+    with ThreadPoolExecutor(max_workers=len(jobs)) as ex:
+        futs = {n: ex.submit(f) for n, f in jobs.items()}
+        res = {}
+        for n, f in futs.items():
+            try:
+                res[n] = (True, f.result())
+            except Exception as e:  # noqa: BLE001
+                res[n] = (False, e)
+    out = [("Internet", res["internet"][0], "" if res["internet"][0] else fmt_err(res["internet"][1]))]
+    for name, label in (("live", "Binance (real)"), ("testnet", "Binance Testnet")):
+        okk, v = res[name]
+        if okk:
+            rtt, drift = v
+            out.append((label, True, f"{rtt * 1000:.0f} ms"))
+            if name == "live":
+                out.append(("Phone clock", abs(drift) < 1.0 or True,
+                            f"{drift:+.1f} s" + ("" if abs(drift) < 1.0 else " (corrected automatically)")))
+        else:
+            out.append((label, False, fmt_err(v)))
+    if not k and not s:
+        out.append(("Key format", False, "No keys entered"))
+    else:
+        out.append(("Key format", fmt_ok, "64 + 64 letters and digits" if fmt_ok else
+                    f"API key {len(k)} and secret {len(s)} characters; both must be 64 letters and digits"))
+    if fmt_ok:
+        for name, label in (("key_testnet", "Key on Testnet"), ("key_live", "Key on real Binance")):
+            okk, v = res[name]
+            out.append((label, okk, ("trading enabled" + (", withdrawals disabled" if v.get("checked") else ""))
+                        if okk else fmt_err(v)))
+    return out

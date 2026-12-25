@@ -69,7 +69,7 @@ SCREENS = ["signals", "robot", "chart", "history", "account"]
 POCKET_URL = pocket.URL
 R_TEST = "See how this indicator would have done on the last ~12 hours of 1-minute candles."
 APP_NAME = "TRADE FALCONS"
-APP_VERSION = "1.9.1"
+APP_VERSION = "1.9.2"
 WELCOME_KEY = "welcome_v3"     # bump to show the welcome screen again after an update          # keep in step with buildozer.spec
 
 
@@ -116,6 +116,42 @@ def fmt(x):
 
 
 _DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٫٬", "01234567890123456789.,")
+
+
+def read_clipboard() -> str:
+    """Clipboard text that works on Android too (Kivy's provider may hand back a Java CharSequence)."""
+    if IS_ANDROID:
+        try:
+            from jnius import autoclass, cast
+            act = autoclass("org.kivy.android.PythonActivity").mActivity
+            Context = autoclass("android.content.Context")
+            cm = cast("android.content.ClipboardManager", act.getSystemService(Context.CLIPBOARD_SERVICE))
+            clip = cm.getPrimaryClip()
+            if clip is None or clip.getItemCount() == 0:
+                return ""
+            item = clip.getItemAt(0)
+            t = item.getText()
+            if t is None:
+                t = item.coerceToText(act)
+            return "" if t is None else (t if isinstance(t, str) else t.toString())
+        except Exception:  # noqa: BLE001
+            pass
+    try:
+        from kivy.core.clipboard import Clipboard
+        t = Clipboard.paste()
+        return t if isinstance(t, str) else (t.toString() if hasattr(t, "toString") else str(t or ""))
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _fix_android_clipboard():
+    """Long-press → Paste inside any text field uses the same reader."""
+    if IS_ANDROID:
+        try:
+            from kivy.core.clipboard import Clipboard
+            Clipboard.paste = read_clipboard
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def parse_num(text):
@@ -239,6 +275,7 @@ class SignalsApp(App):
     # ================================================================ lifecycle
     def build(self):
         Window.softinput_mode = "below_target"      # the keyboard never hides the field being typed in
+        _fix_android_clipboard()
         self.title = APP_NAME
         self.icon = os.path.join(HERE, "icon.png")
         self.store = JsonStore(os.path.join(self.user_data_dir, "state.json"))
@@ -1267,11 +1304,7 @@ class SignalsApp(App):
             self._auto_ev = Clock.schedule_once(lambda dt: self.live_connect(*pair), 0.6)
 
     def live_paste(self, target):
-        try:
-            from kivy.core.clipboard import Clipboard
-            text = Clipboard.paste() or ""
-        except Exception:  # noqa: BLE001
-            text = ""
+        text = read_clipboard()
         ids = self.ui.ids
         if not text.strip():
             self.live_msg = "[color=@amber]" + tr("The clipboard is empty: copy the key in Binance first.") + "[/color]"
@@ -1284,6 +1317,50 @@ class SignalsApp(App):
             w = ids.live_key if target == "key" else ids.live_secret
             w.text = tokens[0] if tokens else "".join(text.split())
         self.live_msg = ""
+
+    def live_diagnose(self):
+        ids = self.ui.ids
+        key, secret = ids.live_key.text, ids.live_secret.text
+        if self.live is not None and not key:
+            key, secret = self.live.key, self.live.secret
+        box = BoxLayout(orientation="vertical", spacing=dp(10), padding=(0, dp(10), 0, 0))
+        txt = Factory.Txt(text=tr("Checking…"), font_size="13.5sp", line_height=1.4)
+        box.add_widget(txt)
+        box.add_widget(Factory.Widget())
+        b = Factory.PrimaryButton(text=tr("OK"))
+        box.add_widget(b)
+        pop = self._popup("Connection check", box, size=(0.94, 0.8))
+        b.bind(on_release=lambda *_: pop.dismiss())
+        pop.open()
+
+        def done(res):
+            if isinstance(res, Exception):
+                txt.text = self.th("[color=@red]" + str(res)[:200] + "[/color]", self.t)
+                return
+            lines = []
+            for step, good, detail in res:
+                mark = "[color=@green][b]" + tr("Passed") + "[/b][/color]" if good else "[color=@red][b]" + tr("Failed") + "[/b][/color]"
+                lines.append(f"{mark}  [b]{tr(step)}[/b]" + (f"\n[color=@muted]{tr(detail)}[/color]" if detail else ""))
+            advice = self._diagnose_advice(res)
+            txt.text = self.th("\n".join(lines) + ("\n\n[b]" + advice + "[/b]" if advice else ""), self.t)
+        self._bg(lambda: binance_live.diagnose(key, secret), done)
+
+    @staticmethod
+    def _diagnose_advice(res):
+        d = {step: (good, detail) for step, good, detail in res}
+        if not d.get("Internet", (True,))[0]:
+            return tr("No internet: check Wi-Fi or mobile data.")
+        if not d.get("Binance (real)", (True,))[0] and not d.get("Binance Testnet", (True,))[0]:
+            return tr("Binance cannot be reached from your network or country. Try another network or a VPN allowed in your country.")
+        if not d.get("Key format", (True,))[0]:
+            return tr("Copy the API key and the secret key again, completely.")
+        kt, kl = d.get("Key on Testnet", (False, "")), d.get("Key on real Binance", (False, ""))
+        if kt[0] or kl[0]:
+            return tr("The key works: close this and tap Connect.")
+        if "Signature" in kl[1] + kt[1]:
+            return tr("The secret key does not match the API key: copy the secret again.")
+        return tr("Binance refused this key on both Testnet and real: check that the key is active, that "
+                  "'Enable Spot & Margin Trading' is on, and that its IP restriction allows your phone.")
 
     def live_connect(self, key, secret):
         if self.live_busy or self.live_connected:
@@ -1335,7 +1412,35 @@ class SignalsApp(App):
             self._live_show(res)
             self._live_orders_show(res.get("orders", []))
             self._render()
-        self._bg(client.connect, done)
+        def work():
+            try:
+                return client.connect()
+            except binance_live.BinanceError as e:
+                if not save or e.code not in (-2014, -2015):
+                    raise
+                # a real-account key pasted while Testnet is selected (or the reverse): try the other one
+                other = binance_live.Client(client.key, client.secret, testnet=not client.testnet)
+                try:
+                    res = other.connect()
+                except binance_live.BinanceError as e2:
+                    raise (e2 if e2.code == -1022 else e)     # key known there, secret wrong: say so
+                nonlocal_client[0] = other
+                res["switched"] = True
+                return res
+        nonlocal_client = [client]
+
+        def done_wrap(res):
+            nonlocal client
+            client = nonlocal_client[0]
+            if not isinstance(res, Exception) and res.get("switched"):
+                self.live_testnet = client.testnet
+            done(res)
+            if not isinstance(res, Exception) and res.get("switched"):
+                self.live_msg = "[color=@amber]" + (tr("This key belongs to Binance Testnet: connected to Testnet.")
+                                                    if client.testnet else
+                                                    tr("This key belongs to your real Binance account: connected to "
+                                                       "Live (real money). Every order still needs your confirmation.")) + "[/color]"
+        self._bg(work, done_wrap)
 
     def _live_show(self, perm):
         env = tr("TESTNET · test money") if self.live_testnet else tr("LIVE · real money")

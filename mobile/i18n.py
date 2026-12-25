@@ -288,6 +288,30 @@ AR = {
         "الوقف والهدف لم يعودا مناسبين للسعر الحالي؛ انتظر إشارة جديدة",
     "Bought, but the amount is too small for an automatic stop loss / take profit":
         "تم الشراء، لكن الكمية صغيرة جداً لوضع وقف خسارة / جني ربح تلقائي",
+    # ---- connection check
+    'Passed': 'نجح',
+    'Check connection': 'فحص الاتصال',
+    'Connection check': 'فحص الاتصال',
+    'Checking…': 'جارٍ الفحص…',
+    'Failed': 'فشل',
+    'Internet': 'الإنترنت',
+    'Binance (real)': 'Binance (الحقيقي)',
+    'Binance Testnet': 'Binance Testnet',
+    'Phone clock': 'ساعة الهاتف',
+    'Key format': 'صيغة المفتاح',
+    'Key on Testnet': 'المفتاح على Testnet',
+    'Key on real Binance': 'المفتاح على Binance الحقيقي',
+    'No keys entered': 'لم تُدخل مفاتيح',
+    '64 + 64 letters and digits': '64 + 64 حرفاً ورقماً',
+    'trading enabled, withdrawals disabled': 'التداول مفعّل، السحب معطّل',
+    'No internet: check Wi-Fi or mobile data.': 'لا يوجد إنترنت: تحقق من Wi-Fi أو بيانات الجوال.',
+    'Binance cannot be reached from your network or country. Try another network or a VPN allowed in your country.': 'لا يمكن الوصول إلى Binance من شبكتك أو بلدك. جرّب شبكة أخرى أو VPN مسموحاً في بلدك.',
+    'Copy the API key and the secret key again, completely.': 'انسخ مفتاح API والمفتاح السري مرة أخرى كاملين.',
+    'The key works: close this and tap Connect.': 'المفتاح يعمل: أغلق هذه النافذة واضغط «ربط».',
+    'The secret key does not match the API key: copy the secret again.': 'المفتاح السري لا يطابق مفتاح API: انسخ المفتاح السري مرة أخرى.',
+    "Binance refused this key on both Testnet and real: check that the key is active, that 'Enable Spot & Margin Trading' is on, and that its IP restriction allows your phone.": 'رفضت Binance هذا المفتاح على Testnet والحقيقي: تأكد أن المفتاح فعّال، وأن «Enable Spot & Margin Trading» مفعّل، وأن تقييد IP يسمح لهاتفك.',
+    'This key belongs to Binance Testnet: connected to Testnet.': 'هذا المفتاح خاص بـ Binance Testnet: تم الربط على Testnet.',
+    'This key belongs to your real Binance account: connected to Live (real money). Every order still needs your confirmation.': 'هذا المفتاح خاص بحسابك الحقيقي في Binance: تم الربط على الحقيقي (أموال حقيقية). كل أمر ما زال يحتاج تأكيدك.',
     # ---- Binance key fields
     'Paste': 'لصق',
     'Show': 'إظهار',
@@ -458,6 +482,10 @@ _P = [
     (r"No (\S+) balance large enough to sell", "لا يوجد رصيد كافٍ من {1} للبيع"),
     (r"(\S+) is not trading now", "{1} غير متاح للتداول الآن"),
     (r"Network error: (.+)", "خطأ في الشبكة: {1}"),
+    (r"(\d+) ms", "{1} م.ث"),
+    (r"([+-]\d+\.\d) s \(corrected automatically\)", "{1} ث (يُصحَّح تلقائياً)"),
+    (r"([+-]\d+\.\d) s", "{1} ث"),
+    (r"API key (\d+) and secret (\d+) characters; both must be 64 letters and digits", "مفتاح API {1} والسري {2} حرفاً؛ يجب أن يكون كل منهما 64 حرفاً ورقماً"),
     (r"Binance robot started — Testnet, (\S+) USDT per trade, (\d+) coins", "بدأ روبوت Binance — Testnet، {1} USDT لكل صفقة، {2} عملات"),
     (r"Binance robot started — LIVE, (\S+) USDT per trade, (\d+) coins", "بدأ روبوت Binance — حقيقي، {1} USDT لكل صفقة، {2} عملات"),
     (r"Binance robot stopped: daily loss limit reached \((\S+) USDT\)", "توقف روبوت Binance: بلغ حد الخسارة اليومي ({1} USDT)"),
@@ -535,7 +563,9 @@ def _visual_order(chars):
     for _ in range(3):                  # $12.5%, +4.25, 1,000 … stick to their numbers
         changed = False
         for i, c in enumerate(chars):
-            if k[i] == "N" and c in _ATTACH and ((i and k[i - 1] == "L") or (i + 1 < n and k[i + 1] == "L")):
+            prev_l, next_l = bool(i) and k[i - 1] == "L", i + 1 < n and k[i + 1] == "L"
+            # . , : join only when inside a number / word (4.25, 1,000, site.com), not at a sentence end
+            if k[i] == "N" and c in _ATTACH and ((prev_l and next_l) if c in ".,:" else (prev_l or next_l)):
                 k[i], changed = "L", True
         if not changed:
             break

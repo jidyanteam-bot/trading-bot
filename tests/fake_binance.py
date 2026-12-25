@@ -44,6 +44,8 @@ class FakeBinance:
         self.calls.append((method, path, q))
         if self.delay:
             time.sleep(self.delay)                # simulated network latency
+        if path == "/api/v3/ping":
+            return 200, {}
         if path == "/api/v3/time":
             return 200, {"serverTime": int(time.time() * 1000)}
         if path == "/api/v3/exchangeInfo":

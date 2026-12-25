@@ -10,7 +10,8 @@ from fake_binance import FakeBinance
 import binance_live
 FB = FakeBinance(usdt=500.0, price=50000.0, key="A1b2" * 16, secret="Z9y8" * 16)
 FB.delay = 0.3
-binance_live.TESTNET = binance_live.LIVE = FB.url
+FB_TEST = FakeBinance(usdt=1000.0, key="T" * 64, secret="t" * 64)      # Testnet knows other keys
+binance_live.LIVE, binance_live.TESTNET = FB.url, FB_TEST.url
 from kivy.base import ExceptionHandler, ExceptionManager
 ERRORS = []
 class Catch(ExceptionHandler):
@@ -132,6 +133,8 @@ def driver():
     yield from until(lambda: app.live_connected, 6)
     took = time.time() - t0
     ok(f"correct key pasted → connected automatically in {took:.2f}s", app.live_connected and took < 2, took)
+    ok("real-account key pasted on Testnet → switched to Live automatically, clearly marked",
+       app.live_testnet is False and "الحقيقي" in app.live_msg and "أموال حقيقية" in app.live_status, app.live_msg)
     ok("fields cleared and stored after connect", ids.live_key.text == "" and ids.live_secret.text == ""
        and main.secure_store.load(app.data_dir)["key"] == FB.key)
     yield 0.4
@@ -151,6 +154,21 @@ def driver():
     press(T("Connect"))
     yield from until(lambda: app.live_connected, 6)
     ok("Connect button works by hand", app.live_connected)
+    # connection check report
+    app.live_disconnect()
+    yield 0.3
+    ids.live_key.text, ids.live_secret.text = FB.key, "Q" * 64
+    if app._auto_ev:
+        app._auto_ev.cancel()
+    press(T("Check connection"))
+    yield from until(lambda: any("المفتاح السري لا يطابق" in getattr(w, "text", "") or "Signature" in getattr(w, "text", "")
+                                 for r in Window.children for w in walk(r)), 15)
+    rep = " ".join(getattr(w, "text", "") for r in Window.children for w in walk(r) if hasattr(w, "dismiss") or True)
+    ok("connection check pinpoints the wrong secret", "انسخ المفتاح السري" in rep or "secret" in rep.lower(), "")
+    Window.screenshot(name=OUT + "check.png")
+    for w in list(Window.children):
+        if hasattr(w, "dismiss"):
+            w.dismiss(animation=False)
     ok("no exception", not ERRORS, ERRORS[:2])
     with open(OUT + "res.txt", "w") as f:
         f.write("\n".join(" | ".join(r) for r in R))
