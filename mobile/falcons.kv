@@ -1,6 +1,7 @@
 #:kivy 2.3.0
 #:import dp kivy.metrics.dp
 #:import I theme.ICONS
+#:import tr i18n.tr
 #:import brand_gradient widgets.brand_gradient
 
 # ============================================================== base text
@@ -419,7 +420,7 @@
             halign: 'left'
             valign: 'middle'
         TLabel:
-            text: app.th('[color=@muted]confidence[/color]  [b]%s%%[/b]' % root.conf_text, app.t)
+            text: app.th(tr('[color=@muted]confidence[/color]  [b]%s%%[/b]') % root.conf_text, app.t)
             markup: True
             font_size: '13sp'
             text_size: self.size
@@ -531,7 +532,7 @@
         size_hint_y: None
         height: dp(22)
         Label:
-            text: app.th('[color=@muted]Made By[/color]  [b]Eng. Samer Awad[/b]', app.t)
+            text: app.th(tr('[color=@muted]Made By[/color]  [b]Eng. Samer Awad[/b]'), app.t)
             markup: True
             color: app.t['text']
             font_size: '13sp'
@@ -646,7 +647,7 @@ BoxLayout:
                     size_hint_y: None
                     height: dp(42)
                     H1:
-                        text: 'Signals'
+                        text: tr('Signals')
                     IconButton:
                         text: I['refresh']
                         on_release: app.refresh()
@@ -663,12 +664,12 @@ BoxLayout:
                         on_release: app.set_market('pocket')
                 Segmented:
                     Seg:
-                        text: 'Standard'
+                        text: tr('Standard')
                         group: 'mode'
                         state: 'down' if app.mode == 'standard' else 'normal'
                         on_release: app.set_mode('standard')
                     Seg:
-                        text: 'Scalping'
+                        text: tr('Scalping')
                         group: 'mode'
                         state: 'down' if app.mode == 'scalp' else 'normal'
                         on_release: app.set_mode('scalp')
@@ -706,14 +707,14 @@ BoxLayout:
                     padding: dp(16), dp(8), dp(16), dp(20)
                     spacing: dp(14)
                     H1:
-                        text: 'Demo robot'
+                        text: tr('Demo robot')
 
                     BrandCard:
                         height: dp(132)
                         BoxLayout:
                             orientation: 'vertical'
                             Label:
-                                text: 'VIRTUAL DEMO BALANCE'
+                                text: tr('VIRTUAL DEMO BALANCE')
                                 color: 1, 1, 1, 0.72
                                 bold: True
                                 font_size: '10.5sp'
@@ -757,105 +758,105 @@ BoxLayout:
                         spacing: dp(14)
                         Card:
                             H2:
-                                text: 'Trade'
+                                text: tr('Trade')
                             Field:
-                                label: 'AMOUNT PER TRADE ($)' if app.r_stake_mode == 'fixed' else 'AMOUNT (% OF BALANCE)'
+                                label: tr('AMOUNT PER TRADE ($)') if app.r_stake_mode == 'fixed' else tr('AMOUNT (% OF BALANCE)')
                                 value: app.r_amount
                                 on_value: app.r_amount = self.value
                             Segmented:
                                 Seg:
-                                    text: 'Fixed $'
+                                    text: tr('Fixed $')
                                     group: 'stake'
                                     state: 'down' if app.r_stake_mode == 'fixed' else 'normal'
                                     on_release: app.r_stake_mode = 'fixed'
                                 Seg:
-                                    text: '% of balance'
+                                    text: tr('% of balance')
                                     group: 'stake'
                                     state: 'down' if app.r_stake_mode == 'percent' else 'normal'
                                     on_release: app.r_stake_mode = 'percent'
                             Overline:
-                                text: 'EXPIRY TIME'
+                                text: tr('EXPIRY TIME')
                             Segmented:
                                 Seg:
-                                    text: '1 min'
+                                    text: tr('1 min')
                                     group: 'exp'
                                     state: 'down' if app.r_expiry == 1 else 'normal'
                                     on_release: app.r_expiry = 1
                                 Seg:
-                                    text: '5 min'
+                                    text: tr('5 min')
                                     group: 'exp'
                                     state: 'down' if app.r_expiry == 5 else 'normal'
                                     on_release: app.r_expiry = 5
                                 Seg:
-                                    text: '15 min'
+                                    text: tr('15 min')
                                     group: 'exp'
                                     state: 'down' if app.r_expiry == 15 else 'normal'
                                     on_release: app.r_expiry = 15
                             Overline:
-                                text: 'INDICATOR PRESETS'
+                                text: tr('INDICATOR PRESETS')
                             Segmented:
                                 Seg:
-                                    text: 'Standard'
+                                    text: tr('Standard')
                                     group: 'rmode'
                                     state: 'down' if app.r_mode == 'standard' else 'normal'
                                     on_release: app.r_mode = 'standard'
                                 Seg:
-                                    text: 'Scalping'
+                                    text: tr('Scalping')
                                     group: 'rmode'
                                     state: 'down' if app.r_mode == 'scalp' else 'normal'
                                     on_release: app.r_mode = 'scalp'
                             RowButton:
-                                title: 'Trading asset'
+                                title: tr('Trading asset')
                                 value: app.r_asset_label
                                 icon: I['wallet']
                                 on_release: app.open_asset_picker('robot')
                             RowButton:
-                                title: 'Indicator'
+                                title: tr('Indicator')
                                 value: app.r_method_title
                                 icon: I['ai'] if app.r_method == 'ai' else I['insights']
                                 on_release: app.open_method_picker()
                         Card:
                             H2:
-                                text: 'Risk management'
+                                text: tr('Risk management')
                             BoxLayout:
                                 size_hint_y: None
                                 height: self.minimum_height
                                 spacing: dp(10)
                                 Field:
-                                    label: 'TAKE PROFIT  +$'
+                                    label: tr('TAKE PROFIT  +$')
                                     value: app.r_tp
                                     on_value: app.r_tp = self.value
                                 Field:
-                                    label: 'STOP LOSS  -$'
+                                    label: tr('STOP LOSS  -$')
                                     value: app.r_sl
                                     on_value: app.r_sl = self.value
                             Field:
-                                label: 'MAX TRADES (0 = NO LIMIT)'
+                                label: tr('MAX TRADES (0 = NO LIMIT)')
                                 value: app.r_max
                                 on_value: app.r_max = self.value
                             Muted:
-                                text: 'The stake never increases after a loss (no martingale).'
+                                text: tr('The stake never increases after a loss (no martingale).')
                         Card:
                             H2:
-                                text: 'Test before you start'
+                                text: tr('Test before you start')
                             Txt:
                                 text: app.th(app.r_test, app.t)
                                 font_size: '13sp'
                             SecondaryButton:
-                                text: 'Test this setup on recent candles'
+                                text: tr('Test this setup on recent candles')
                                 on_release: app.robot_test()
                         PrimaryButton:
-                            text: 'Start demo robot'
+                            text: tr('Start demo robot')
                             height: dp(56)
                             font_size: '16sp'
                             on_release: app.robot_start()
                         SecondaryButton:
-                            text: 'Allow background running (battery)'
+                            text: tr('Allow background running (battery)')
                             height: dp(46)
                             font_size: '13sp'
                             on_release: app.request_battery_exemption()
                         Muted:
-                            text: "Virtual money only — the robot never trades on a real broker. Pocket Option 'OTC' assets are prices generated by the broker itself and cannot be analysed from outside, so the robot uses real market prices."
+                            text: tr("Virtual money only — the robot never trades on a real broker. Pocket Option 'OTC' assets are prices generated by the broker itself and cannot be analysed from outside, so the robot uses real market prices.")
                             font_size: '11.5sp'
                             color: app.t['faint']
 
@@ -891,38 +892,38 @@ BoxLayout:
                                 font_size: '14.5sp'
                             Divider:
                             DetailRow:
-                                k: 'Indicator'
+                                k: tr('Indicator')
                                 v: app.r_method_title
                             DetailRow:
-                                k: 'Asset'
+                                k: tr('Asset')
                                 v: app.r_asset_label
                             DetailRow:
-                                k: 'Stake / expiry'
+                                k: tr('Stake / expiry')
                                 v: app.r_stake_text
                             DetailRow:
-                                k: 'Take profit / stop loss'
+                                k: tr('Take profit / stop loss')
                                 v: '+$' + app.r_tp + '  /  -$' + app.r_sl
                             DetailRow:
-                                k: 'Trades this session'
+                                k: tr('Trades this session')
                                 v: app.r_count_text
                         Muted:
-                            text: 'Runs in the background — you can close the app. Live status and a countdown are in the notification bar.'
+                            text: tr('Runs in the background — you can close the app. Live status and a countdown are in the notification bar.')
                             halign: 'center'
                         BoxLayout:
                             size_hint_y: None
                             height: dp(52)
                             spacing: dp(10)
                             SecondaryButton:
-                                text: 'Show chart'
+                                text: tr('Show chart')
                                 on_release: app.robot_show_chart()
                             DangerButton:
-                                text: 'Stop robot'
+                                text: tr('Stop robot')
                                 on_release: app.robot_stop()
                         Card:
                             H2:
-                                text: 'Activity'
+                                text: tr('Activity')
                             Muted:
-                                text: app.th(app.r_log, app.t) or 'No activity yet.'
+                                text: app.th(app.r_log, app.t) or tr('No activity yet.')
                                 font_size: '12sp'
                                 line_height: 1.35
 
@@ -938,12 +939,12 @@ BoxLayout:
                     height: dp(62)
                     spacing: dp(10)
                     RowButton:
-                        title: 'Asset'
+                        title: tr('Asset')
                         value: app.c_symbol_label
                         icon: I['wallet']
                         on_release: app.open_asset_picker('chart')
                     RowButton:
-                        title: 'Signals from'
+                        title: tr('Signals from')
                         value: app.c_method_title
                         icon: I['insights']
                         on_release: app.open_method_picker('chart')
@@ -1006,10 +1007,10 @@ BoxLayout:
                     padding: dp(16), dp(8), dp(16), dp(20)
                     spacing: dp(14)
                     H1:
-                        text: 'History'
+                        text: tr('History')
                     Card:
                         H2:
-                            text: 'Demo robot results'
+                            text: tr('Demo robot results')
                         Txt:
                             text: app.th(app.h_robot, app.t)
                             font_size: '13.5sp'
@@ -1020,13 +1021,13 @@ BoxLayout:
                             height: dp(120)
                     Card:
                         H2:
-                            text: 'Pocket signal tracker'
+                            text: tr('Pocket signal tracker')
                         Txt:
                             text: app.th(app.h_pocket, app.t)
                             font_size: '13.5sp'
                     Card:
                         H2:
-                            text: 'Last trades'
+                            text: tr('Last trades')
                         Txt:
                             text: app.th(app.h_trades, app.t)
                             font_size: '12sp'
@@ -1036,10 +1037,10 @@ BoxLayout:
                         height: dp(52)
                         spacing: dp(10)
                         SecondaryButton:
-                            text: 'Reset demo ($1,000)'
+                            text: tr('Reset demo ($1,000)')
                             on_release: app.robot_reset()
                         SecondaryButton:
-                            text: 'Reset signal stats'
+                            text: tr('Reset signal stats')
                             on_release: app.reset_pocket_stats()
 
     # ---------------------------------------------------------- bottom nav
@@ -1059,18 +1060,18 @@ BoxLayout:
                 size: self.width, dp(1)
         NavItem:
             icon: I['signals']
-            label: 'Signals'
+            label: tr('Signals')
             screen: 'signals'
             state: 'down'
         NavItem:
             icon: I['robot']
-            label: 'Robot' + (' •' if app.r_running else '')
+            label: tr('Robot') + (' •' if app.r_running else '')
             screen: 'robot'
         NavItem:
             icon: I['chart']
-            label: 'Chart'
+            label: tr('Chart')
             screen: 'chart'
         NavItem:
             icon: I['history']
-            label: 'History'
+            label: tr('History')
             screen: 'history'

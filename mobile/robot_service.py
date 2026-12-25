@@ -10,7 +10,9 @@ import time
 
 from jnius import autoclass, cast
 
+import i18n
 import lab
+from i18n import tr
 from robot_runner import Runner
 
 PythonService = autoclass("org.kivy.android.PythonService")
@@ -28,6 +30,7 @@ service = PythonService.mService
 ctx = service.getApplicationContext()
 manager = cast("android.app.NotificationManager", ctx.getSystemService(Context.NOTIFICATION_SERVICE))
 ICON = ctx.getApplicationInfo().icon
+DATA_DIR = os.environ.get("ANDROID_PRIVATE") or ctx.getFilesDir().getAbsolutePath()
 STATUS_ID = 1                       # = getServiceId(): replaces the foreground notification
 STATUS_CHANNEL = "org.kivy.p4a1"    # channel created by PythonService for service id 1
 TRADES_CHANNEL = "robot_trades"
@@ -49,21 +52,23 @@ def _builder(channel, title, text):
 
 
 def notify(title, text):
-    b = _builder(TRADES_CHANNEL, title, text)
+    i18n.sync(DATA_DIR)                       # follow the language chosen in the app
+    b = _builder(TRADES_CHANNEL, tr(title), tr(text))
     b.setAutoCancel(True)
     _next_id[0] = 100 + (_next_id[0] - 99) % 50       # keep at most 50 in the shade
     manager.notify(_next_id[0], b.build())
 
 
 def status(robot):
+    i18n.sync(DATA_DIR)
     t = robot.open
     if t:
-        title = f"{t.direction} {lab.METHOD_TITLES.get(t.method, t.method)} · {t.asset} ${t.stake:.2f}"
+        title = f"{tr(t.direction)} {tr(lab.METHOD_TITLES.get(t.method, t.method))} · {t.asset} ${t.stake:.2f}"
     elif robot.running:
-        title = "Demo robot scanning for a signal"
+        title = tr("Demo robot scanning for a signal")
     else:
-        title = "Demo robot stopping"
-    text = f"Balance ${robot.equity():,.2f} · session {robot.session_pnl:+.2f} · {robot.session_trades} trades"
+        title = tr("Demo robot stopping")
+    text = tr(f"Balance ${robot.equity():,.2f} · session {robot.session_pnl:+.2f} · {robot.session_trades} trades")
     b = _builder(STATUS_CHANNEL, title, text)
     b.setOngoing(True)
     b.setOnlyAlertOnce(True)
@@ -76,7 +81,7 @@ def status(robot):
 
 
 def main():
-    data_dir = os.environ.get("ANDROID_PRIVATE") or ctx.getFilesDir().getAbsolutePath()
+    data_dir = DATA_DIR
     pm = cast("android.os.PowerManager", ctx.getSystemService(Context.POWER_SERVICE))
     lock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, JString("TradingSignals:robot"))
     lock.acquire()

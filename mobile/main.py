@@ -22,11 +22,15 @@ from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.floatlayout import FloatLayout
 
 import engine
+import i18n
 import lab
 import theme
 import widgets  # registers CandleChart, Ring, Sparkline for KV
 import robot_runner
 from robot import RobotConfig
+from i18n import tr, trades
+
+i18n.install()
 
 IS_ANDROID = "ANDROID_ARGUMENT" in os.environ
 SERVICE_CLASS = "org.jidyan.tradingsignals.ServiceRobot"
@@ -53,8 +57,9 @@ UNIVERSE = [  # symbol, label, group
     ("^GSPC", "S&P 500", "Index"), ("^NDX", "Nasdaq 100", "Index"),
 ]
 LABELS = {s: l for s, l, _ in UNIVERSE}
+R_TEST = "See how this indicator would have done on the last ~12 hours of 1-minute candles."
 APP_NAME = "TRADE FALCONS"
-APP_VERSION = "1.3.4"
+APP_VERSION = "1.4.0"
 WELCOME_KEY = "welcome_v2"     # bump to show the welcome screen again after an update          # keep in step with buildozer.spec
 
 
@@ -66,6 +71,7 @@ def app_version():
     except Exception:
         return APP_VERSION
 HERE = os.path.dirname(os.path.abspath(__file__))
+KV_FILE = os.path.join(HERE, "falcons.kv")
 theme.register_fonts()
 
 
@@ -104,14 +110,18 @@ def make(cls, **props):
 
 
 def label_of(sym):
-    return LABELS.get(sym, sym)
+    return tr(LABELS.get(sym, sym))
+
+
+def mtitle(key):
+    return tr(lab.METHOD_TITLES.get(key, key))
 
 
 class SignalsApp(App):
     # signals
     market = StringProperty("binance")
     mode = StringProperty("standard")
-    status = StringProperty("Loading…")
+    status = StringProperty("")
     stats_text = StringProperty("")
     busy = BooleanProperty(False)
     pulse = NumericProperty(0)
@@ -128,13 +138,13 @@ class SignalsApp(App):
     r_expiry = NumericProperty(1)
     r_mode = StringProperty("standard")
     r_asset = StringProperty("AUTO")
-    r_asset_label = StringProperty("Auto — strongest signal")
+    r_asset_label = StringProperty("")
     r_method = StringProperty("ensemble")
     r_method_title = StringProperty(lab.METHOD_TITLES["ensemble"])
     r_tp = StringProperty("20")
     r_sl = StringProperty("20")
     r_max = StringProperty("50")
-    r_test = StringProperty("See how this indicator would have done on the last ~12 hours of 1-minute candles.")
+    r_test = StringProperty("")
     r_progress = NumericProperty(0)
     r_ring_text = StringProperty("")
     r_ring_kind = StringProperty("accent")
@@ -166,6 +176,7 @@ class SignalsApp(App):
         ui = get("ui", {})
         self.market, self.mode = ui.get("market", "binance"), ui.get("mode", "standard")
         self.apply_theme(self.settings.get("theme", "system"), save=False)
+        self._apply_lang(self.settings.get("lang") or i18n.system_lang())
         self.tracker = engine.PocketTracker.from_dict(get("pocket", {}))
         self.data_dir = self.user_data_dir
         state_path = os.path.join(self.data_dir, robot_runner.STATE_FILE)
@@ -179,11 +190,12 @@ class SignalsApp(App):
         self.models, self.last_sides, self.results = {}, {}, []
         self._event = None
         self._chart_busy = False
-        self.ui = Builder.load_file(os.path.join(HERE, "falcons.kv"))
+        self.ui = Builder.load_file(KV_FILE)
         self.sm = self.ui.ids.sm
         self.chart = self.ui.ids.chart
         root = FloatLayout()
         root.add_widget(self.ui)
+        i18n.save_lang(self.data_dir)
         self._splash = Factory.Splash()
         root.add_widget(self._splash)
         self._t0 = time.time()
@@ -243,6 +255,40 @@ class SignalsApp(App):
         if save:
             self.store.put("settings", v=self.settings)
 
+    def _apply_lang(self, code):
+        i18n.set_lang(code)
+        theme.ICONS["chevron"] = "\ue5cb" if i18n.RTL else "\ue5cc"
+        self.status = tr("Loading…")
+        self.r_test = tr(R_TEST)
+        self.c_method_title, self.c_symbol_label = mtitle(self.c_method), label_of(self.c_symbol)
+
+    def set_language(self, code):
+        """Switch language live: rebuild the UI from the KV file with the new strings and mirroring."""
+        if code == i18n.LANG:
+            return
+        self.settings["lang"] = code
+        self.store.put("settings", v=self.settings)
+        self._apply_lang(code)
+        i18n.save_lang(self.data_dir)
+        screen = self.sm.current
+        root = self.ui.parent
+        root.remove_widget(self.ui)
+        Builder.unload_file(KV_FILE)
+        self.ui = Builder.load_file(KV_FILE)
+        self.sm, self.chart = self.ui.ids.sm, self.ui.ids.chart
+        root.add_widget(self.ui, index=len(root.children))
+        self.set_robot_asset(self.r_asset)
+        self.set_robot_method(self.r_method)
+        self.c_method_title, self.c_symbol_label = mtitle(self.c_method), label_of(self.c_symbol)
+        self.sm.transition.duration = 0
+        self.go(screen)
+        self.sm.transition.duration = 0.25
+        self._render()
+        self._update_stats()
+        self._poll_state(force=True)
+        self._history_ui()
+        self.refresh()
+
     def toggle_theme(self):
         self.apply_theme("light" if self.theme_name == "dark" else "dark")
 
@@ -262,8 +308,8 @@ class SignalsApp(App):
         from kivy.uix.behaviors import ToggleButtonBehavior
         for w in ToggleButtonBehavior.get_widgets("nav"):
             w.state = "down" if getattr(w, "screen", "") == name else "normal"
-        self.sm.transition.direction = "left" if ["signals", "robot", "chart", "history"].index(name) > \
-            ["signals", "robot", "chart", "history"].index(self.sm.current) else "right"
+        self.sm.transition.direction = ("right" if i18n.RTL else "left") if ["signals", "robot", "chart", "history"].index(name) > \
+            ["signals", "robot", "chart", "history"].index(self.sm.current) else ("left" if i18n.RTL else "right")
         self.sm.current = name
         if name == "chart":
             self.load_chart()
@@ -278,7 +324,7 @@ class SignalsApp(App):
             self.results = []
             self.ui.ids.cards.clear_widgets()
             self._update_stats()
-            self.status = "Loading…"
+            self.status = tr("Loading…")
             self.refresh()
             self._reschedule()
 
@@ -286,7 +332,7 @@ class SignalsApp(App):
         if m != self.mode:
             self.mode = m
             self._save_ui()
-            self.status = "Loading…"
+            self.status = tr("Loading…")
             self.refresh()
             self._reschedule()
 
@@ -317,8 +363,8 @@ class SignalsApp(App):
                 sig = engine.analyze(sym, market, mode, settings)
                 if market == "pocket":
                     for g in self.tracker.grade(sym, sig["price"]):
-                        alerts.append((f"{g['result']}: {sym} {g['direction']}",
-                                       f"entry {fmt(g['entry'])} to exit {fmt(g['exit'])}"))
+                        alerts.append((f"{tr(g['result'])}: {sym} {tr(g['direction'])}",
+                                       tr("entry {a} to exit {b}", a=fmt(g['entry']), b=fmt(g['exit']))))
                     if sig["side"] != "HOLD" and not sig.get("blocked") and not self.tracker.has_open(sym):
                         self.tracker.emit(sig, payout)
                         sig["emitted"] = True
@@ -326,7 +372,8 @@ class SignalsApp(App):
                 active = sig["side"] != "HOLD" and not sig.get("blocked")
                 if active and self.last_sides.get(key) != sig["side"]:
                     label = sig.get("direction") if market == "pocket" else sig["side"]
-                    alerts.append((f"{label} {sym}", f"conf {sig['confidence']}% · {mode} · {sig['regime']}"))
+                    alerts.append((f"{tr(label)} {sym}", tr("conf {conf}% · {mode} · {regime}", conf=sig['confidence'],
+                                                            mode=tr(mode), regime=tr(sig['regime']))))
                 self.last_sides[key] = sig["side"] if active else "HOLD"
                 results.append(sig)
             except Exception as e:
@@ -348,9 +395,11 @@ class SignalsApp(App):
         extra = ""
         if mode == "scalp":
             on = engine.in_session(int(self.settings["session_start"]), int(self.settings["session_end"]))
-            extra = f" · session {'OPEN' if on else 'CLOSED'} ({self.settings['session_start']}-{self.settings['session_end']} UTC)"
-        self.status = (f"{'Scalping' if mode == 'scalp' else 'Standard'} · {pr['tf']} (confirm {pr['htf']})"
-                       f" · updated {time.strftime('%H:%M:%S')} · every {pr['poll']}s{extra}")
+            extra = tr(" · session {state} ({start}-{end} UTC)", state=tr('OPEN' if on else 'CLOSED'),
+                       start=self.settings['session_start'], end=self.settings['session_end'])
+        self.status = tr("{mode} · {tf} (confirm {htf}) · updated {time} · every {poll}s{extra}",
+                         mode=tr('Scalping' if mode == 'scalp' else 'Standard'), tf=pr['tf'], htf=pr['htf'],
+                         time=time.strftime('%H:%M:%S'), poll=pr['poll'], extra=extra)
         if self.settings.get("notify"):
             for title, msg in alerts[:4]:
                 self._notify(title, msg)
@@ -361,42 +410,45 @@ class SignalsApp(App):
         for s in self.results:
             c = SignalCard(symbol=s["symbol"], name=label_of(s["symbol"]) if label_of(s["symbol"]) != s["symbol"] else "")
             if "error" in s:
-                c.side, c.kind, c.price, c.line1 = "ERROR", "error", "—", s["error"]
-                c.reasons = "Check the internet connection or the symbol name (Settings)."
+                c.side, c.kind, c.price, c.line1 = tr("ERROR"), "error", "—", s["error"]
+                c.reasons = tr("Check the internet connection or the symbol name (Settings).")
                 box.add_widget(c)
                 continue
             blocked = s.get("blocked")
             label = s.get("direction", s["side"]) if self.market == "pocket" else s["side"]
             label = "WAIT" if label in ("HOLD", "WAIT") else label
-            c.side = label + (" · BLOCKED" if blocked and label != "WAIT" else "")
+            c.side = tr(label) + (tr(" · BLOCKED") if blocked and label != "WAIT" else "")
             c.kind = "warn" if (blocked and label != "WAIT") else \
                 "buy" if s["side"] == "BUY" else "sell" if s["side"] == "SELL" else "wait"
             c.price = fmt(s["price"])
             c.conf, c.conf_text = s["confidence"], f"{s['confidence']:g}"
-            meta = f"[color=@muted]score[/color] {s['score']:+.2f}   [color=@muted]regime[/color] {s['regime']}"
+            meta = tr("[color=@muted]score[/color] {score}   [color=@muted]regime[/color] {regime}",
+                      score=f"{s['score']:+.2f}", regime=tr(s['regime']))
             if self.market == "binance":
-                extra = (f"[color=@muted]stop[/color] {fmt(s['stop'])}   [color=@muted]target[/color] {fmt(s['target'])}"
+                extra = (tr("[color=@muted]stop[/color] {stop}   [color=@muted]target[/color] {target}",
+                            stop=fmt(s['stop']), target=fmt(s['target']))
                          if s["side"] != "HOLD" else f"[color=@muted]ATR[/color] {fmt(s['atr'])}")
             else:
-                extra = f"[color=@muted]expiry[/color] [b]{s['expiry_min']} min[/b]   [color=@muted]stake[/color] {s['stake']}"
+                extra = tr("[color=@muted]expiry[/color] [b]{n} min[/b]   [color=@muted]stake[/color] {stake}",
+                           n=s['expiry_min'], stake=s['stake'])
                 if s.get("emitted"):
-                    extra += "   [color=@green]• new signal[/color]"
+                    extra += tr("   [color=@green]• new signal[/color]")
                 elif self.tracker.has_open(s["symbol"]):
-                    extra += "   [color=@muted](running)[/color]"
+                    extra += tr("   [color=@muted](running)[/color]")
             c.line1 = meta + "\n" + extra
-            why = s["notes"] + s["reasons"][:4]
-            c.reasons = " · ".join(why) if why else "No strong setup"
+            why = [tr(w) for w in s["notes"] + s["reasons"][:4]]
+            c.reasons = " · ".join(why) if why else tr("No strong setup")
             box.add_widget(c)
 
     def _update_stats(self):
         if self.market != "pocket":
-            self.stats_text = "Signals only. Spot can't short: SELL = exit / avoid. Tap a card for its chart."
+            self.stats_text = tr("Signals only. Spot can't short: SELL = exit / avoid. Tap a card for its chart.")
             return
         st = self.tracker.stats(float(self.settings["payout"]) / 100)
         col = "@green" if st["winrate"] > st["breakeven"] else "@red"
         wr = f"[color={col}][b]{st['winrate']}%[/b][/color]" if st["signals"] else "—"
-        self.stats_text = (f"Graded signals {st['signals']} · win rate {wr} (break-even {st['breakeven']}%)"
-                           f" · simulated P/L {st['pnl']:+.2f} · running {st['pending']}")
+        self.stats_text = tr("Graded signals {n} · win rate {wr} (break-even {be}%) · simulated P/L {pnl} · running {pending}",
+                             n=st['signals'], wr=wr, be=st['breakeven'], pnl=f"{st['pnl']:+.2f}", pending=st['pending'])
 
     # ================================================================ ROBOT
     def _load_robot_form(self):
@@ -408,10 +460,10 @@ class SignalsApp(App):
 
     def set_robot_asset(self, sym):
         self.r_asset = sym
-        self.r_asset_label = "Auto — strongest signal" if sym == "AUTO" else f"{label_of(sym)}  ({sym})"
+        self.r_asset_label = tr("Auto — strongest signal") if sym == "AUTO" else f"{label_of(sym)}  ({sym})"
 
     def set_robot_method(self, key):
-        self.r_method, self.r_method_title = key, lab.METHOD_TITLES[key]
+        self.r_method, self.r_method_title = key, mtitle(key)
 
     def _num(self, s, default):
         try:
@@ -430,10 +482,10 @@ class SignalsApp(App):
     def robot_start(self):
         cfg = self._form_config()
         if cfg.amount <= 0:
-            self.r_test = "[color=@red]Enter an amount above 0.[/color]"
+            self.r_test = tr("[color=@red]Enter an amount above 0.[/color]")
             return
         robot_runner.push_command(self.data_dir, "start", cfg=asdict(cfg), settings=dict(self.settings))
-        self.r_running, self.r_trade_text = True, "Starting the background robot…"
+        self.r_running, self.r_trade_text = True, tr("Starting the background robot…")
         self._ensure_runner()
         if IS_ANDROID and not self.store.exists("battery_asked"):
             self.store.put("battery_asked", v=True)
@@ -441,7 +493,7 @@ class SignalsApp(App):
 
     def robot_stop(self):
         robot_runner.push_command(self.data_dir, "stop")
-        self.r_trade_text = "Stopping…"
+        self.r_trade_text = tr("Stopping…")
         self._ensure_runner()
 
     def robot_reset(self):
@@ -456,7 +508,7 @@ class SignalsApp(App):
     def robot_show_chart(self):
         t = self.robot.open
         sym = t.asset if t else (self.r_asset if self.r_asset != "AUTO" else self.symbols("pocket")[0])
-        self.c_method, self.c_method_title = self.r_method, lab.METHOD_TITLES[self.r_method]
+        self.c_method, self.c_method_title = self.r_method, mtitle(self.r_method)
         self.open_chart(sym)
 
     # ---------------------------------------------------------------- executor (service / thread)
@@ -466,9 +518,9 @@ class SignalsApp(App):
                 from jnius import autoclass
                 svc = autoclass(SERVICE_CLASS)
                 act = autoclass("org.kivy.android.PythonActivity").mActivity
-                svc.start(act, "", APP_NAME, "Demo robot running in the background", "")
+                svc.start(act, "", APP_NAME, tr("Demo robot running in the background"), "")
             except Exception as e:
-                self.r_log = f"Could not start the background service: {str(e)[:120]}\n" + self.r_log
+                self.r_log = tr("Could not start the background service: {err}\n", err=str(e)[:120]) + self.r_log
         elif not (self._thread and self._thread.is_alive()):
             def notify(title, msg):
                 Clock.schedule_once(lambda dt: self._notify(title, msg))
@@ -487,7 +539,7 @@ class SignalsApp(App):
             self._state_mtime = mtime
             self.state = robot_runner.read_state(self.data_dir)
             self.robot = robot_runner.robot_from_state(self.state)
-            self.r_log = "\n".join(self.state.get("log", [])[:12])
+            self.r_log = "\n".join(tr(x) for x in self.state.get("log", [])[:12])
             self._robot_ui()
             if self.sm.current == "history":
                 self._history_ui()
@@ -504,7 +556,7 @@ class SignalsApp(App):
 
     def request_battery_exemption(self):
         if not IS_ANDROID:
-            self.r_test = "Background running settings exist only on Android."
+            self.r_test = tr("Background running settings exist only on Android.")
             return
         try:
             from jnius import autoclass, cast
@@ -516,11 +568,11 @@ class SignalsApp(App):
             pkg = act.getPackageName()
             pm = cast("android.os.PowerManager", act.getSystemService(Context.POWER_SERVICE))
             if pm.isIgnoringBatteryOptimizations(pkg):
-                self.r_test = "[color=@green]Background running is already allowed.[/color]"
+                self.r_test = tr("[color=@green]Background running is already allowed.[/color]")
                 return
             act.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + pkg)))
         except Exception as e:
-            self.r_test = f"Open Settings > Apps > TRADE FALCONS > Battery > Unrestricted. ({str(e)[:60]})"
+            self.r_test = tr("Open Settings > Apps > TRADE FALCONS > Battery > Unrestricted. ({err})", err=str(e)[:60])
 
     def _robot_ui(self):
         r = self.robot
@@ -529,25 +581,26 @@ class SignalsApp(App):
         pnl = r.session_pnl
         if r.running or r.session_trades:
             arrow = "▲" if pnl > 0 else "▼" if pnl < 0 else "•"
-            self.r_session = f"{arrow}  Session [b]{pnl:+.2f}[/b]   ·   {r.session_trades} trade{'' if r.session_trades == 1 else 's'}"
+            self.r_session = tr("{arrow}  Session [b]{pnl}[/b]   ·   {trades}", arrow=arrow, pnl=f"{pnl:+.2f}",
+                                trades=trades(r.session_trades))
         else:
-            self.r_session = "Start the robot to trade on live prices"
+            self.r_session = tr("Start the robot to trade on live prices")
         c = r.cfg
-        self.r_stake_text = (f"${c.amount:g}" if c.stake_mode == "fixed" else f"{c.amount:g}% of balance") + \
-            f" · {c.expiry_min} min"
+        self.r_stake_text = (f"${c.amount:g}" if c.stake_mode == "fixed" else tr("{amount}% of balance", amount=f"{c.amount:g}")) + \
+            tr(" · {n} min", n=c.expiry_min)
         self.r_count_text = f"{r.session_trades}" + (f" / {c.max_trades}" if c.max_trades else "")
         if r.open:
             t = r.open
             col = "@green" if t.direction == "CALL" else "@red"
-            self.r_trade_text = (f"[b][color={col}]{t.direction}[/color] {label_of(t.asset)}[/b]  "
+            self.r_trade_text = (f"[b][color={col}]{tr(t.direction)}[/color] {label_of(t.asset)}[/b]  "
                                  f"${t.stake:.2f} @ {t.entry:g}")
         elif not r.running and r.stop_reason:
-            self.r_trade_text = f"Stopped: {r.stop_reason}"
+            self.r_trade_text = tr("Stopped: {reason}", reason=tr(r.stop_reason))
         elif r.running:
-            self.r_trade_text = "Scanning " + (label_of(c.asset) if c.asset != "AUTO" else
-                                               ", ".join(label_of(a) for a in c.watchlist)) + " for a signal…"
+            self.r_trade_text = tr("Scanning {assets} for a signal…", assets=(
+                label_of(c.asset) if c.asset != "AUTO" else ("، " if i18n.RTL else ", ").join(label_of(a) for a in c.watchlist)))
         if not self.r_log and r.stop_reason:
-            self.r_log = "Last session: " + r.stop_reason
+            self.r_log = tr("Last session: {reason}", reason=tr(r.stop_reason))
         self._ring()
 
     def _tick(self):
@@ -562,18 +615,19 @@ class SignalsApp(App):
             self.r_progress = 1 - left / total
             self.r_ring_kind = "green" if t.direction == "CALL" else "red"
             self.r_ring_text = (f"[size=34sp][b]{int(left // 60):02d}:{int(left % 60):02d}[/b][/size]\n"
-                                f"[color=@muted]{'settling…' if left == 0 else 'to expiry'}[/color]")
+                                f"[color=@muted]{tr('settling…' if left == 0 else 'to expiry')}[/color]")
         elif self.robot.running:
             self.r_progress = (time.time() % 15) / 15
             self.r_ring_kind = "accent"
-            self.r_ring_text = "[size=18sp][b]Scanning[/b][/size]\n[color=@muted]next check ≤ 15 s[/color]"
+            self.r_ring_text = tr("[size=18sp][b]Scanning[/b][/size]\n[color=@muted]next check ≤ 15 s[/color]")
         else:
             self.r_progress, self.r_ring_text = 0, ""
 
     def robot_test(self):
         cfg = self._form_config()
         assets = cfg.watchlist if cfg.asset == "AUTO" else [cfg.asset]
-        self.r_test = f"Testing {lab.METHOD_TITLES[cfg.method]} on {len(assets)} asset(s)…"
+        self.r_test = tr("Testing {method} on {n}…", method=mtitle(cfg.method),
+                         n=tr("1 asset") if len(assets) == 1 else tr("{n} assets", n=len(assets)))
         settings = dict(self.settings)
 
         def work():
@@ -584,19 +638,21 @@ class SignalsApp(App):
                     res = lab.binary_backtest(s["ind"], cfg.method, s["cfg"], s["horizon"], cfg.payout,
                                               model=s.get("model"))
                     W, N = W + res["wins"], N + res["trades"]
-                    extra = " (unseen candles only)" if cfg.method == "ai" else ""
-                    lines.append(f"{label_of(a)}: {res['trades']} trade{'' if res['trades'] == 1 else 's'}, {res['winrate']}% won{extra}")
+                    extra = tr(" (unseen candles only)") if cfg.method == "ai" else ""
+                    lines.append(tr("{asset}: {trades}, {wr}% won{extra}", asset=label_of(a), trades=trades(res['trades']),
+                                    wr=res['winrate'], extra=extra))
                 except Exception as e:
-                    lines.append(f"{label_of(a)}: error {str(e)[:60]}")
+                    lines.append(tr("{asset}: error {err}", asset=label_of(a), err=str(e)[:60]))
             be = round(100 / (1 + cfg.payout), 1)
             kind, why = lab.verdict(W, N, be)
             col = {"edge": "@green", "losing": "@red"}.get(kind, "@amber")
-            head = {"edge": "Statistical edge found", "losing": "This setup loses",
-                    "unproven": "No proven edge"}[kind]
+            head = tr({"edge": "Statistical edge found", "losing": "This setup loses",
+                       "unproven": "No proven edge"}[kind])
             wr = round(100 * W / N, 1) if N else 0
-            txt = (f"[b][color={col}]{head}[/color][/b]\nTotal {N} trade{'' if N == 1 else 's'} · {wr}% won · break-even {be}%\n"
-                   f"{why}\n[color=@muted]" + "\n".join(lines) +
-                   "\nPast results don't guarantee future ones.[/color]")
+            txt = (f"[b][color={col}]{head}[/color][/b]\n" + tr("Total {trades} · {wr}% won · break-even {be}%",
+                                                                 trades=trades(N), wr=wr, be=be) +
+                   f"\n{tr(why)}\n[color=@muted]" + "\n".join(lines) +
+                   "\n" + tr("Past results don't guarantee future ones.") + "[/color]")
             Clock.schedule_once(lambda dt: setattr(self, "r_test", txt))
         threading.Thread(target=work, daemon=True).start()
 
@@ -614,7 +670,7 @@ class SignalsApp(App):
             return
         self._chart_busy = True
         sym, method, tf, settings = self.c_symbol, self.c_method, self.c_tf, dict(self.settings)
-        self.chart.message = f"Loading {label_of(sym)} {tf}…"
+        self.chart.message = tr("Loading {asset} {tf}…", asset=label_of(sym), tf=tf)
         expiry = int(self.r_expiry) if method == "ai" else 3
 
         def work():
@@ -633,7 +689,7 @@ class SignalsApp(App):
     def _chart_error(self, msg):
         self._chart_busy = False
         self.chart.bars = None
-        self.chart.message = "Could not load chart: " + msg
+        self.chart.message = tr("Could not load chart: {err}", err=msg)
 
     def _chart_done(self, sym, s, marks, res):
         self._chart_busy = False
@@ -645,13 +701,15 @@ class SignalsApp(App):
         self.chart.entry = t.entry if (t and t.asset == sym) else 0
         self.chart.bars = s["bars"]
         col = "@green" if s["side"] == "BUY" else "@red" if s["side"] == "SELL" else "@muted"
-        side = {"BUY": "BUY / CALL", "SELL": "SELL / PUT"}.get(s["side"], "WAIT")
+        side = tr({"BUY": "BUY / CALL", "SELL": "SELL / PUT"}.get(s["side"], "WAIT"))
         kind, why = lab.verdict(res["wins"], res["trades"], res["breakeven"])
-        self.c_now = (f"[b][color={col}]{side}[/color][/b]   [color=@muted]confidence[/color] [b]{s['confidence']}%[/b]"
-                      f"\n[size=12sp][color=@muted]{' · '.join(s['reasons'][:3])}[/color][/size]")
-        self.c_info = (f"Arrows mark past {lab.METHOD_TITLES[s['method']]} signals. On these candles "
-                       f"({s['horizon']}-candle expiry): {res['trades']} trade{'' if res['trades'] == 1 else 's'}, {res['winrate']}% won vs "
-                       f"{res['breakeven']}% break-even — {why}. Amber dashed line = open robot trade.")
+        self.c_now = tr("[b][color={col}]{side}[/color][/b]   [color=@muted]confidence[/color] [b]{conf}%[/b]\n"
+                        "[size=12sp][color=@muted]{why}[/color][/size]", col=col, side=side, conf=s['confidence'],
+                        why=' · '.join(tr(x) for x in s['reasons'][:3]))
+        self.c_info = tr("Arrows mark past {method} signals. On these candles ({h}-candle expiry): {trades}, {wr}% won "
+                         "vs {be}% break-even — {why}. Amber dashed line = open robot trade.",
+                         method=mtitle(s['method']), h=s['horizon'], trades=trades(res['trades']), wr=res['winrate'],
+                         be=res['breakeven'], why=tr(why))
 
     # ================================================================ HISTORY
     def _history_ui(self):
@@ -660,22 +718,22 @@ class SignalsApp(App):
         if st["trades"]:
             kind, why = lab.verdict(st["wins"], st["trades"], st["breakeven"])
             col = "@green" if st["pnl"] >= 0 else "@red"
-            self.h_robot = (f"{st['trades']} trade{'' if st['trades'] == 1 else 's'} · {st['winrate']}% won (break-even {st['breakeven']}%)\n"
-                            f"Total P/L [b][color={col}]{st['pnl']:+.2f}[/color][/b] · balance ${r.balance:,.2f}\n"
-                            f"[color=@muted]{why}[/color]")
+            self.h_robot = tr("{trades} · {wr}% won (break-even {be}%)\nTotal P/L [b][color={col}]{pnl}[/color][/b] · "
+                              "balance ${bal}\n[color=@muted]{why}[/color]", trades=trades(st['trades']), wr=st['winrate'],
+                              be=st['breakeven'], col=col, pnl=f"{st['pnl']:+.2f}", bal=f"{r.balance:,.2f}", why=tr(why))
         else:
-            self.h_robot = "No demo trades yet. Start the robot from the Robot tab."
+            self.h_robot = tr("No demo trades yet. Start the robot from the Robot tab.")
         self.h_curve = r.equity_curve()
         pk = self.tracker.stats(float(self.settings["payout"]) / 100)
-        self.h_pocket = (f"{pk['signals']} graded signals · {pk['winrate']}% won (break-even {pk['breakeven']}%)"
-                         f" · simulated P/L {pk['pnl']:+.2f}" if pk["signals"] else
-                         "No graded Pocket signals yet (Signals tab, Pocket Option).")
+        self.h_pocket = (tr("{n} graded signals · {wr}% won (break-even {be}%) · simulated P/L {pnl}", n=pk['signals'],
+                            wr=pk['winrate'], be=pk['breakeven'], pnl=f"{pk['pnl']:+.2f}") if pk["signals"] else
+                         tr("No graded Pocket signals yet (Signals tab, Pocket Option)."))
         rows = []
         for t in reversed(r.history[-40:]):
             col = {"WIN": "@green", "LOSS": "@red"}.get(t.result, "@muted")
-            rows.append(f"{time.strftime('%d/%m %H:%M', time.localtime(t.opened))}  {t.direction:4} "
-                        f"{label_of(t.asset):10}  [color={col}]{t.result} {t.pnl:+.2f}[/color]  "
-                        f"{lab.METHOD_TITLES.get(t.method, t.method)}")
+            rows.append(f"{time.strftime('%d/%m %H:%M', time.localtime(t.opened))}  {tr(t.direction):4} "
+                        f"{label_of(t.asset):10}  [color={col}]{tr(t.result)} {t.pnl:+.2f}[/color]  "
+                        f"{mtitle(t.method)}")
         self.h_trades = "\n".join(rows) or "—"
 
     def reset_pocket_stats(self):
@@ -686,7 +744,7 @@ class SignalsApp(App):
 
     # ================================================================ pickers
     def _popup(self, title, content, size=(0.94, 0.88), dismissable=True):
-        pop = Factory.ThemedPopup(title=title, content=content, size_hint=size, auto_dismiss=dismissable)
+        pop = Factory.ThemedPopup(title=tr(title), content=content, size_hint=size, auto_dismiss=dismissable)
         return pop
 
     def _list(self):
@@ -699,7 +757,7 @@ class SignalsApp(App):
 
     def open_asset_picker(self, target):
         outer = BoxLayout(orientation="vertical", spacing=dp(10), padding=(0, dp(10), 0, 0))
-        search = Factory.Input(hint_text="Search or type a symbol (AVAX/USDT, NZDUSD=X)")
+        search = Factory.Input(hint_text=tr("Search or type a symbol (AVAX/USDT, NZDUSD=X)"))
         outer.add_widget(search)
         sv, lst = self._list()
         outer.add_widget(sv)
@@ -718,16 +776,16 @@ class SignalsApp(App):
             lst.clear_widgets()
             current = self.r_asset if target == "robot" else self.c_symbol
             if target == "robot" and not q:
-                it = make('ListItem', title="Auto selection", selected=current == "AUTO",
-                                      subtitle="Trades the asset with the strongest signal in your watchlist "
-                                               "(Settings, Pocket assets).")
+                it = make('ListItem', title=tr("Auto selection"), selected=current == "AUTO",
+                          subtitle=tr("Trades the asset with the strongest signal in your watchlist "
+                                      "(Settings, Pocket assets)."))
                 it.bind(on_release=lambda *_: choose("AUTO"))
                 lst.add_widget(it)
-            items = [u for u in UNIVERSE if q in u[0].lower() or q in u[1].lower()]
+            items = [u for u in UNIVERSE if q in u[0].lower() or q in u[1].lower() or q in tr(u[1]).lower()]
             if q and not items:
                 items = [(search.text.strip().upper(), "Custom symbol", "Custom")]
             for sym, name, group in items:
-                it = make('ListItem', title=name, subtitle=f"{sym}  ·  {group}", selected=sym == current)
+                it = make('ListItem', title=tr(name), subtitle=f"{sym}  ·  {tr(group)}", selected=sym == current)
                 it.bind(on_release=lambda _i, s_=sym: choose(s_))
                 lst.add_widget(it)
         search.bind(text=fill)
@@ -739,14 +797,14 @@ class SignalsApp(App):
         pop = self._popup("Indicator", sv)
         current = self.r_method if target == "robot" else self.c_method
         for key, title, desc in lab.METHODS:
-            it = make('ListItem', title=title, subtitle=desc, selected=key == current)
+            it = make('ListItem', title=tr(title), subtitle=tr(desc), selected=key == current)
 
             def pick(_i, k=key):
                 pop.dismiss()
                 if target == "robot":
                     self.set_robot_method(k)
                 else:
-                    self.c_method, self.c_method_title = k, lab.METHOD_TITLES[k]
+                    self.c_method, self.c_method_title = k, mtitle(k)
                     self.load_chart()
             it.bind(on_release=pick)
             lst.add_widget(it)
@@ -759,19 +817,19 @@ class SignalsApp(App):
                              size_hint_y=None, height=dp(150)))
         head = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(4))
         head.bind(minimum_height=head.setter("height"))
-        head.add_widget(Factory.Txt(text="Welcome to TRADE [b]FALCONS[/b]", font_size="19sp"))
-        head.add_widget(Factory.Txt(text=self.th("[color=@muted]Made By[/color]  [b]Eng. Samer Awad[/b]"),
+        head.add_widget(Factory.Txt(text=tr("Welcome to TRADE [b]FALCONS[/b]"), font_size="19sp"))
+        head.add_widget(Factory.Txt(text=self.th(tr("[color=@muted]Made By[/color]  [b]Eng. Samer Awad[/b]")),
                                     font_size="12.5sp"))
         box.add_widget(head)
-        box.add_widget(Factory.Txt(font_size="13.5sp", text=self.th(
+        box.add_widget(Factory.Txt(font_size="13.5sp", text=self.th(tr(
             "No indicator — and no AI — predicts the market with certainty. These are statistical signals "
             "and they can and do lose.\n\n"
             "[color=@muted]At 85% payout you must win more than 54% of trades just to break even. The app "
             "measures every indicator on real candles and tells you when an edge is not proven.\n\n"
             "The demo robot uses virtual money only. The app never trades on a real account and never asks "
-            "for API keys.[/color]")))
+            "for API keys.[/color]"))))
         box.add_widget(Factory.Widget())
-        btn = Factory.PrimaryButton(text="I understand")
+        btn = Factory.PrimaryButton(text=tr("I understand"))
         box.add_widget(btn)
         pop = self._popup("Risk warning", box, size=(0.92, 0.86), dismissable=False)
         btn.bind(on_release=lambda *_: (self.store.put("accepted", v=True), self.store.put(WELCOME_KEY, v=True),
@@ -787,21 +845,23 @@ class SignalsApp(App):
                   ("data_host", "BINANCE DATA HOST")]
         form = BoxLayout(orientation="vertical", spacing=dp(14), padding=(dp(2), dp(12)), size_hint_y=None)
         form.bind(minimum_height=form.setter("height"))
-        choice = {"theme": self.settings.get("theme", "system"), "notify": bool(self.settings.get("notify"))}
+        choice = {"theme": self.settings.get("theme", "system"), "notify": bool(self.settings.get("notify")),
+                  "lang": i18n.LANG}
 
         def segment(title, options, key):
-            form.add_widget(Factory.Overline(text=title))
+            form.add_widget(Factory.Overline(text=tr(title)))
             seg = Factory.Segmented()
             for value, label in options:
-                b = Factory.Seg(text=label, group=f"set_{key}", state="down" if choice[key] == value else "normal")
+                b = Factory.Seg(text=tr(label), group=f"set_{key}", state="down" if choice[key] == value else "normal")
                 b.bind(on_release=lambda _b, v=value: choice.__setitem__(key, v))
                 seg.add_widget(b)
             form.add_widget(seg)
+        segment("LANGUAGE", [("en", "English"), ("ar", "العربية")], "lang")
         segment("APPEARANCE", [("system", "System"), ("dark", "Dark"), ("light", "Light")], "theme")
         segment("NOTIFICATIONS", [(True, "On"), (False, "Off")], "notify")
         inputs = {}
         for key, label in fields:
-            f = make('Field', label=label, value=str(self.settings[key]))
+            f = make('Field', label=tr(label), value=str(self.settings[key]))
             if key in ("binance_symbols", "pocket_assets"):         # long lists: wrap on two lines
                 for w in f.children:
                     if hasattr(w, "multiline"):
@@ -809,13 +869,13 @@ class SignalsApp(App):
                         w.padding = [dp(14), dp(12)]
             inputs[key] = f
             form.add_widget(f)
-        form.add_widget(Factory.Overline(text="ABOUT"))
+        form.add_widget(Factory.Overline(text=tr("ABOUT")))
         form.add_widget(make("AboutCard", version=app_version()))
         sv = ScrollView(do_scroll_x=False, bar_width=dp(3))
         sv.add_widget(form)
         outer = BoxLayout(orientation="vertical", spacing=dp(10))
         outer.add_widget(sv)
-        save = Factory.PrimaryButton(text="Save")
+        save = Factory.PrimaryButton(text=tr("Save"))
         outer.add_widget(save)
         pop = self._popup("Settings", outer, size=(0.95, 0.92))
 
@@ -834,6 +894,9 @@ class SignalsApp(App):
             if robot_runner.is_active(self.state):
                 robot_runner.push_command(self.data_dir, "settings", settings=dict(self.settings))
             pop.dismiss()
+            if choice["lang"] != i18n.LANG:
+                self.set_language(choice["lang"])
+                return
             self.ui.ids.cards.clear_widgets()
             self._update_stats()
             self.refresh()
@@ -860,7 +923,7 @@ class SignalsApp(App):
     def _notify(self, title, message):
         try:
             from plyer import notification
-            notification.notify(title=title, message=message, app_name=APP_NAME, timeout=10)
+            notification.notify(title=tr(title), message=tr(message), app_name=APP_NAME, timeout=10)
         except Exception:
             pass
 

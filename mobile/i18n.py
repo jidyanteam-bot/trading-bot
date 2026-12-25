@@ -1,0 +1,562 @@
+"""Translations (English / Arabic) and right-to-left text rendering for Kivy.
+
+* ``tr(text, **fmt)`` translates an English UI string (exact match first, then the
+  regex patterns used for dynamic messages from the engine and the robot).
+* ``install()`` patches Kivy so Arabic renders correctly everywhere:
+  letters are joined (arabic_reshaper), lines are reordered right-to-left with
+  embedded Latin/number runs kept left-to-right, paragraphs are wrapped by us
+  before reordering, Arabic text uses an Arabic font, and in Arabic mode
+  horizontal layouts and text alignment are mirrored.
+Strings stay *logical* everywhere else (notifications, files): Android shapes those itself.
+"""
+import os
+import re
+
+LANG = "en"
+RTL = False
+HERE = os.path.dirname(os.path.abspath(__file__))
+FONTS = os.path.join(HERE, "assets", "fonts")
+LANG_FILE = "lang.txt"
+
+_AR = re.compile(r"[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]")
+
+
+def has_arabic(s) -> bool:
+    return bool(s) and _AR.search(s) is not None
+
+
+def set_lang(code: str) -> None:
+    global LANG, RTL
+    LANG = "ar" if code == "ar" else "en"
+    RTL = LANG == "ar"
+
+
+def system_lang() -> str:
+    try:
+        from jnius import autoclass
+        return "ar" if autoclass("java.util.Locale").getDefault().getLanguage() == "ar" else "en"
+    except Exception:
+        import locale
+        return "ar" if (locale.getlocale()[0] or "").startswith("ar") else "en"
+
+
+def save_lang(data_dir: str) -> None:
+    try:
+        with open(os.path.join(data_dir, LANG_FILE), "w") as f:
+            f.write(LANG)
+    except OSError:
+        pass
+
+
+_sync = [None, 0.0]
+
+
+def sync(data_dir: str) -> None:
+    """Follow the language the app saved (used by the background service)."""
+    p = os.path.join(data_dir, LANG_FILE)
+    try:
+        m = os.path.getmtime(p)
+        if _sync[0] != p or _sync[1] != m:
+            _sync[:] = [p, m]
+            with open(p) as f:
+                set_lang(f.read().strip())
+    except OSError:
+        pass
+
+
+# ====================================================================== translation
+def tr(text, **fmt):
+    out = text
+    if LANG == "ar" and text:
+        out = AR.get(text)
+        if out is None:
+            out = _pattern(text)
+    return out.format(**fmt) if fmt else out
+
+
+def trades(n: int) -> str:
+    """'1 trade' / 'N trades' with Arabic number agreement."""
+    if LANG != "ar":
+        return f"{n} trade" if n == 1 else f"{n} trades"
+    if n == 1:
+        return "صفقة واحدة"
+    if n == 2:
+        return "صفقتان"
+    return f"{n} صفقات" if 3 <= n % 100 <= 10 else f"{n} صفقة"
+
+
+_STAMP = re.compile(r"^(\d\d:\d\d(?::\d\d)?\s+)(.+)$", re.S)
+
+
+def _pattern(text):
+    m = _STAMP.match(text)
+    if m:                                    # log line: keep the time stamp
+        return m.group(1) + tr(m.group(2))
+    for rx, tpl in PATTERNS:
+        m = rx.fullmatch(text)
+        if m:
+            return tpl.format("", *(tr(g) if g else "" for g in m.groups()))
+    return text
+
+
+AR = {
+    # ---- navigation / app bar
+    "Signals": "الإشارات", "Robot": "الروبوت", "Chart": "الرسم", "History": "السجل",
+    "Settings": "الإعدادات", "Save": "حفظ", "Loading…": "جارٍ التحميل…",
+    # ---- signals screen
+    "Signals from": "مصدر الإشارات", "Standard": "عادي", "Scalping": "سكالبينج",
+    "BUY": "شراء", "SELL": "بيع", "CALL": "صعود", "PUT": "هبوط", "WAIT": "انتظار", "HOLD": "انتظار",
+    "ERROR": "خطأ", " · BLOCKED": " · محظورة", "WIN": "ربح", "LOSS": "خسارة", "DRAW": "تعادل", "VOID": "ملغاة",
+    "BUY / CALL": "شراء / صعود", "SELL / PUT": "بيع / هبوط",
+    "trend": "اتجاه", "range": "تذبذب", "scalp": "سكالبينج", "standard": "عادي",
+    "OPEN": "مفتوحة", "CLOSED": "مغلقة",
+    "{mode} · {tf} (confirm {htf}) · updated {time} · every {poll}s{extra}":
+        "{mode} · {tf} (تأكيد {htf}) · تحديث {time} · كل {poll} ث{extra}",
+    " · session {state} ({start}-{end} UTC)": " · الجلسة {state} ({start}-{end} UTC)",
+    "entry {a} to exit {b}": "دخول {a} وخروج {b}",
+    "conf {conf}% · {mode} · {regime}": "الثقة {conf}% · {mode} · {regime}",
+    "Check the internet connection or the symbol name (Settings).":
+        "تحقق من الاتصال بالإنترنت أو من اسم الرمز (الإعدادات).",
+    "[color=@muted]score[/color] {score}   [color=@muted]regime[/color] {regime}":
+        "[color=@muted]التقييم[/color] {score}   [color=@muted]السوق[/color] {regime}",
+    "[color=@muted]stop[/color] {stop}   [color=@muted]target[/color] {target}":
+        "[color=@muted]الوقف[/color] {stop}   [color=@muted]الهدف[/color] {target}",
+    "[color=@muted]expiry[/color] [b]{n} min[/b]   [color=@muted]stake[/color] {stake}":
+        "[color=@muted]المدة[/color] [b]{n} د[/b]   [color=@muted]المبلغ[/color] {stake}",
+    "   [color=@green]• new signal[/color]": "   [color=@green]• إشارة جديدة[/color]",
+    "   [color=@muted](running)[/color]": "   [color=@muted](جارية)[/color]",
+    "No strong setup": "لا يوجد إعداد قوي",
+    "[color=@muted]confidence[/color]  [b]%s%%[/b]": "[color=@muted]الثقة[/color]  [b]%s%%[/b]",
+    "Signals only. Spot can't short: SELL = exit / avoid. Tap a card for its chart.":
+        "إشارات فقط. السوق الفوري لا يتيح البيع على المكشوف: بيع = خروج / تجنّب. اضغط على البطاقة لعرض الرسم.",
+    "Graded signals {n} · win rate {wr} (break-even {be}%) · simulated P/L {pnl} · running {pending}":
+        "إشارات مُقيّمة {n} · نسبة الفوز {wr} (التعادل {be}%) · ربح/خسارة افتراضي {pnl} · جارية {pending}",
+    # ---- assets
+    "Bitcoin": "بيتكوين", "Ethereum": "إيثريوم", "Solana": "سولانا", "Dogecoin": "دوجكوين",
+    "Cardano": "كاردانو", "Litecoin": "لايتكوين", "Gold futures": "عقود الذهب",
+    "Crude oil futures": "عقود النفط الخام", "Nasdaq 100": "ناسداك 100",
+    "Crypto": "عملات رقمية", "Forex": "فوركس", "Commodity": "سلع", "Index": "مؤشرات",
+    "Custom": "مخصص", "Custom symbol": "رمز مخصص",
+    "Trading asset": "أصل التداول", "Auto selection": "اختيار تلقائي",
+    "Auto — strongest signal": "تلقائي — أقوى إشارة",
+    "Trades the asset with the strongest signal in your watchlist (Settings, Pocket assets).":
+        "يتداول الأصل صاحب أقوى إشارة في قائمة المراقبة (الإعدادات، أصول Pocket).",
+    "Search or type a symbol (AVAX/USDT, NZDUSD=X)": "ابحث أو اكتب رمزاً (AVAX/USDT, NZDUSD=X)",
+    # ---- indicators
+    "Indicator": "المؤشر", "Asset": "الأصل",
+    "Ensemble (8 strategies)": "مجمّع (8 استراتيجيات)",
+    "All strategies vote, weighted by market regime, with EMA200 and higher-timeframe filters.":
+        "تصوّت كل الاستراتيجيات بأوزان حسب حالة السوق، مع فلتر EMA200 والإطار الزمني الأعلى.",
+    "AI model": "نموذج الذكاء الاصطناعي",
+    "Logistic regression trained on this asset's recent candles. Its accuracy on unseen candles is shown before you use it.":
+        "انحدار لوجستي يتدرّب على أحدث شموع هذا الأصل، وتُعرض دقته على شموع لم يرها قبل أن تستخدمه.",
+    "Signals when the ATR trend line flips direction.": "يعطي إشارة عندما ينعكس اتجاه خط ATR.",
+    "EMA cross": "تقاطع EMA", "Fast EMA crossing the slow EMA.": "تقاطع EMA السريع مع EMA البطيء.",
+    "MACD line crossing its signal line.": "تقاطع خط MACD مع خط الإشارة.",
+    "RSI leaving oversold / overbought zones.": "خروج RSI من مناطق التشبع البيعي / الشرائي.",
+    "Bollinger Bands": "بولينجر باندز",
+    "Price re-entering the bands after closing outside.": "عودة السعر إلى داخل النطاق بعد الإغلاق خارجه.",
+    "Stochastic": "ستوكاستيك", "%K/%D cross inside the extreme zones.": "تقاطع %K/%D داخل المناطق المتطرفة.",
+    "INDICATOR PRESETS": "مؤشرات جاهزة",
+    # ---- robot screen
+    "Demo robot": "الروبوت التجريبي", "VIRTUAL DEMO BALANCE": "الرصيد التجريبي الافتراضي",
+    "Trade": "الصفقة", "EXPIRY TIME": "مدة الصفقة", "1 min": "1 دقيقة", "5 min": "5 دقائق",
+    "15 min": "15 دقيقة", "Fixed $": "مبلغ ثابت $", "% of balance": "% من الرصيد",
+    "AMOUNT PER TRADE ($)": "المبلغ لكل صفقة ($)", "AMOUNT (% OF BALANCE)": "المبلغ (% من الرصيد)",
+    "Risk management": "إدارة المخاطر", "TAKE PROFIT  +$": "جني الربح  +$", "STOP LOSS  -$": "وقف الخسارة  -$",
+    "MAX TRADES (0 = NO LIMIT)": "أقصى عدد للصفقات (0 = بلا حد)",
+    "The stake never increases after a loss (no martingale).": "لا يزيد المبلغ أبداً بعد الخسارة (بدون مضاعفة).",
+    "Test before you start": "اختبر قبل أن تبدأ",
+    "Test this setup on recent candles": "اختبر هذا الإعداد على الشموع الأخيرة",
+    "Start demo robot": "تشغيل الروبوت التجريبي", "Stop robot": "إيقاف الروبوت", "Show chart": "عرض الرسم",
+    "Allow background running (battery)": "السماح بالعمل في الخلفية (البطارية)",
+    "Virtual money only — the robot never trades on a real broker. Pocket Option 'OTC' assets are prices generated by the broker itself and cannot be analysed from outside, so the robot uses real market prices.":
+        "أموال افتراضية فقط — لا يتداول الروبوت أبداً لدى وسيط حقيقي. أصول OTC في Pocket Option أسعار يولّدها الوسيط نفسه ولا يمكن تحليلها من الخارج، لذلك يستخدم الروبوت أسعار السوق الحقيقية.",
+    "Runs in the background — you can close the app. Live status and a countdown are in the notification bar.":
+        "يعمل في الخلفية — يمكنك إغلاق التطبيق. الحالة المباشرة والعد التنازلي في شريط الإشعارات.",
+    "Stake / expiry": "المبلغ / المدة", "Take profit / stop loss": "جني الربح / وقف الخسارة",
+    "Trades this session": "صفقات هذه الجلسة", "Activity": "النشاط", "No activity yet.": "لا يوجد نشاط بعد.",
+    "See how this indicator would have done on the last ~12 hours of 1-minute candles.":
+        "اعرف كيف كان سيؤدي هذا المؤشر على آخر 12 ساعة تقريباً من شموع الدقيقة.",
+    "[color=@red]Enter an amount above 0.[/color]": "[color=@red]أدخل مبلغاً أكبر من 0.[/color]",
+    "Starting the background robot…": "جارٍ تشغيل الروبوت في الخلفية…", "Stopping…": "جارٍ الإيقاف…",
+    "Demo robot running in the background": "الروبوت التجريبي يعمل في الخلفية",
+    "Could not start the background service: {err}\n": "تعذّر تشغيل خدمة الخلفية: {err}\n",
+    "Background running settings exist only on Android.": "إعدادات العمل في الخلفية متاحة على Android فقط.",
+    "[color=@green]Background running is already allowed.[/color]":
+        "[color=@green]العمل في الخلفية مسموح بالفعل.[/color]",
+    "Open Settings > Apps > TRADE FALCONS > Battery > Unrestricted. ({err})":
+        "افتح الإعدادات > التطبيقات > TRADE FALCONS > البطارية > غير مقيّد. ({err})",
+    "{arrow}  Session [b]{pnl}[/b]   ·   {trades}": "{arrow}  الجلسة [b]{pnl}[/b]   ·   {trades}",
+    "Start the robot to trade on live prices": "شغّل الروبوت ليتداول على الأسعار الحية",
+    "{amount}% of balance": "{amount}% من الرصيد", " · {n} min": " · {n} د",
+    "Stopped: {reason}": "توقف: {reason}", "Scanning {assets} for a signal…": "يبحث عن إشارة في {assets}…",
+    "Last session: {reason}": "الجلسة السابقة: {reason}",
+    "settling…": "جارٍ التسوية…", "to expiry": "حتى الانتهاء",
+    "[size=18sp][b]Scanning[/b][/size]\n[color=@muted]next check ≤ 15 s[/color]":
+        "[size=18sp][b]يبحث[/b][/size]\n[color=@muted]الفحص التالي خلال 15 ث[/color]",
+    "Testing {method} on {n}…": "اختبار {method} على {n}…",
+    "1 asset": "أصل واحد", "{n} assets": "{n} أصول",
+    "{asset}: {trades}, {wr}% won{extra}": "{asset}: {trades}، فوز {wr}%{extra}",
+    " (unseen candles only)": " (على شموع لم يرها النموذج فقط)", "{asset}: error {err}": "{asset}: خطأ {err}",
+    "Statistical edge found": "وُجدت أفضلية إحصائية", "This setup loses": "هذا الإعداد خاسر",
+    "No proven edge": "لا توجد أفضلية مثبتة",
+    "Total {trades} · {wr}% won · break-even {be}%": "الإجمالي {trades} · فوز {wr}% · التعادل {be}%",
+    "Past results don't guarantee future ones.": "النتائج السابقة لا تضمن النتائج المستقبلية.",
+    # ---- chart
+    "Loading {asset} {tf}…": "جارٍ تحميل {asset} {tf}…", "Could not load chart: {err}": "تعذّر تحميل الرسم: {err}",
+    "[b][color={col}]{side}[/color][/b]   [color=@muted]confidence[/color] [b]{conf}%[/b]\n[size=12sp][color=@muted]{why}[/color][/size]":
+        "[b][color={col}]{side}[/color][/b]   [color=@muted]الثقة[/color] [b]{conf}%[/b]\n[size=12sp][color=@muted]{why}[/color][/size]",
+    "Arrows mark past {method} signals. On these candles ({h}-candle expiry): {trades}, {wr}% won vs {be}% break-even — {why}. Amber dashed line = open robot trade.":
+        "الأسهم تُظهر إشارات {method} السابقة. على هذه الشموع (انتهاء بعد {h} شموع): {trades}، فوز {wr}% مقابل تعادل {be}% — {why}. الخط البرتقالي المتقطع = صفقة الروبوت المفتوحة.",
+    # ---- history
+    "Demo robot results": "نتائج الروبوت التجريبي", "Reset demo ($1,000)": "إعادة ضبط التجريبي ($1,000)",
+    "Pocket signal tracker": "متتبع إشارات Pocket", "Reset signal stats": "تصفير إحصاءات الإشارات",
+    "Last trades": "آخر الصفقات",
+    "{trades} · {wr}% won (break-even {be}%)\nTotal P/L [b][color={col}]{pnl}[/color][/b] · balance ${bal}\n[color=@muted]{why}[/color]":
+        "{trades} · فوز {wr}% (التعادل {be}%)\nإجمالي الربح/الخسارة [b][color={col}]{pnl}[/color][/b] · الرصيد ${bal}\n[color=@muted]{why}[/color]",
+    "No demo trades yet. Start the robot from the Robot tab.":
+        "لا توجد صفقات تجريبية بعد. شغّل الروبوت من تبويب الروبوت.",
+    "{n} graded signals · {wr}% won (break-even {be}%) · simulated P/L {pnl}":
+        "{n} إشارة مُقيّمة · فوز {wr}% (التعادل {be}%) · ربح/خسارة افتراضي {pnl}",
+    "No graded Pocket signals yet (Signals tab, Pocket Option).":
+        "لا توجد إشارات Pocket مُقيّمة بعد (تبويب الإشارات، Pocket Option).",
+    # ---- welcome / settings
+    "Risk warning": "تحذير من المخاطر", "I understand": "فهمت",
+    "Welcome to TRADE [b]FALCONS[/b]": "مرحباً بك في TRADE [b]FALCONS[/b]",
+    "[color=@muted]Made By[/color]  [b]Eng. Samer Awad[/b]": "[color=@muted]تطوير[/color]  [b]م. سامر عوض[/b]",
+    "No indicator — and no AI — predicts the market with certainty. These are statistical signals and they can and do lose.\n\n"
+    "[color=@muted]At 85% payout you must win more than 54% of trades just to break even. The app measures every indicator "
+    "on real candles and tells you when an edge is not proven.\n\nThe demo robot uses virtual money only. The app never "
+    "trades on a real account and never asks for API keys.[/color]":
+        "لا يوجد مؤشر — ولا ذكاء اصطناعي — يتنبأ بالسوق بيقين. هذه إشارات إحصائية، ويمكن أن تخسر وهي تخسر فعلاً.\n\n"
+        "[color=@muted]عند عائد 85% يجب أن تربح أكثر من 54% من الصفقات لتتعادل فقط. يقيس التطبيق كل مؤشر على شموع حقيقية "
+        "ويخبرك عندما لا تكون الأفضلية مثبتة.\n\nيستخدم الروبوت التجريبي أموالاً افتراضية فقط. لا يتداول التطبيق أبداً على "
+        "حساب حقيقي ولا يطلب مفاتيح API.[/color]",
+    "APPEARANCE": "المظهر", "System": "النظام", "Dark": "داكن", "Light": "فاتح",
+    "NOTIFICATIONS": "الإشعارات", "On": "تشغيل", "Off": "إيقاف", "LANGUAGE": "اللغة", "ABOUT": "حول التطبيق",
+    "BINANCE SYMBOLS": "رموز Binance", "POCKET ASSETS / ROBOT WATCHLIST": "أصول Pocket / قائمة مراقبة الروبوت",
+    "PAYOUT %": "نسبة العائد %", "BALANCE FOR STAKE CALC": "الرصيد لحساب المبلغ",
+    "RISK PER TRADE %": "المخاطرة لكل صفقة %", "BINANCE FEE % PER SIDE": "رسوم Binance % لكل جهة",
+    "SCALP SESSION START (UTC HOUR)": "بداية جلسة السكالبينج (ساعة UTC)",
+    "SCALP SESSION END (UTC HOUR)": "نهاية جلسة السكالبينج (ساعة UTC)",
+    "BINANCE DATA HOST": "خادم بيانات Binance",
+    # ---- engine / robot messages (exact)
+    "Above Ichimoku cloud": "فوق سحابة إيشيموكو", "Below Ichimoku cloud": "تحت سحابة إيشيموكو",
+    "Bounce off lower Bollinger": "ارتداد من حد بولينجر السفلي",
+    "Rejection at upper Bollinger": "رفض عند حد بولينجر العلوي",
+    "EMA golden cross": "التقاطع الذهبي لـ EMA", "EMA death cross": "تقاطع الموت لـ EMA",
+    "EMA fast>slow": "EMA السريع فوق البطيء", "EMA fast<slow": "EMA السريع تحت البطيء",
+    "MACD bullish cross": "تقاطع MACD صاعد", "MACD bearish cross": "تقاطع MACD هابط",
+    "MACD positive": "MACD موجب", "MACD negative": "MACD سالب",
+    "Price>VWAP & OBV rising": "السعر فوق VWAP و OBV صاعد", "Price<VWAP & OBV falling": "السعر تحت VWAP و OBV هابط",
+    "Stochastic bullish cross (oversold)": "تقاطع ستوكاستيك صاعد (تشبع بيعي)",
+    "Stochastic bearish cross (overbought)": "تقاطع ستوكاستيك هابط (تشبع شرائي)",
+    "Supertrend flip up": "انعكاس Supertrend للأعلى", "Supertrend flip down": "انعكاس Supertrend للأسفل",
+    "Supertrend up": "Supertrend صاعد", "Supertrend down": "Supertrend هابط",
+    "Blocked: against EMA200 trend": "محظورة: عكس اتجاه EMA200",
+    "Blocked: higher timeframe disagrees": "محظورة: الإطار الزمني الأعلى يخالفها",
+    "Outside scalping session": "خارج جلسة السكالبينج",
+    "Target too small to cover fees": "الهدف أصغر من أن يغطي الرسوم",
+    "Spread too wide vs ATR": "الفارق واسع مقارنةً بـ ATR",
+    "Data delayed — last candle is old": "البيانات متأخرة — آخر شمعة قديمة",
+    "Model not trained": "النموذج غير مُدرَّب",
+    "Robot stopped by you": "أوقفتَ الروبوت",
+    "Robot stopped by you — the open trade will still be settled": "أوقفتَ الروبوت — ستُسوّى الصفقة المفتوحة",
+    "stopped by you": "أوقفته أنت", "auto asset": "أصل تلقائي",
+    "Demo robot scanning for a signal": "الروبوت التجريبي يبحث عن إشارة",
+    "Demo robot stopping": "الروبوت التجريبي يتوقف",
+}
+
+_P = [
+    (r"RSI leaves oversold \((\d+)\)", "خروج RSI من التشبع البيعي ({1})"),
+    (r"RSI leaves overbought \((\d+)\)", "خروج RSI من التشبع الشرائي ({1})"),
+    (r"RSI oversold \((\d+)\)", "RSI في تشبع بيعي ({1})"),
+    (r"RSI overbought \((\d+)\)", "RSI في تشبع شرائي ({1})"),
+    (r"Blocked: confidence ([\d.]+)%", "محظورة: الثقة {1}%"),
+    (r"Data too flat \((\d+%) of candles have no range\) — market quiet or closed",
+     "البيانات راكدة ({1} من الشموع بلا حركة) — السوق هادئ أو مغلق"),
+    (r"P\(up\)=(.+)", "احتمال الصعود={1}"),
+    (r"only (\d+) trades? — too few to judge", "{1} فقط — عدد قليل للحكم"),
+    (r"95% range ([\d.]+)–([\d.]+)% is above break-even ([\d.]+)%", "نطاق الثقة 95%: {1}–{2}% أعلى من التعادل {3}%"),
+    (r"95% range ([\d.]+)–([\d.]+)% is below break-even ([\d.]+)%", "نطاق الثقة 95%: {1}–{2}% أقل من التعادل {3}%"),
+    (r"95% range ([\d.]+)–([\d.]+)% includes break-even ([\d.]+)% — could be luck",
+     "نطاق الثقة 95%: {1}–{2}% يشمل التعادل {3}% — قد يكون حظاً"),
+    (r"Robot started — (.+), (\d+) min, (.+)", "بدأ الروبوت — {1}، {2} د، {3}"),
+    (r"Robot stopped: (.+)", "توقف الروبوت: {1}"),
+    (r"Robot error: (.+)", "خطأ في الروبوت: {1}"),
+    (r"Data error — (.+)", "خطأ في البيانات — {1}"),
+    (r"profit target reached \((.+)\)", "بلغ هدف الربح ({1})"),
+    (r"loss limit reached \((.+)\)", "بلغ حد الخسارة ({1})"),
+    (r"(\d+) trades done", "اكتملت {1} صفقة"),
+    (r"VOID (\S+): expiry candle unavailable \(app was closed\) — stake refunded",
+     "ملغاة {1}: شمعة الانتهاء غير متاحة (كان التطبيق مغلقاً) — أُعيد المبلغ"),
+    (r"(WIN|LOSS|DRAW) (\S+) (CALL|PUT) (\S+)  \(entry (\S+) to (\S+)\)", "{1} {2} {3} {4}  (دخول {5} وخروج {6})"),
+    (r"Opened (CALL|PUT) (\S+) (\$\S+) @ (\S+) for (\d+) min", "فتح {1} {2} {3} @ {4} لمدة {5} د"),
+    (r"(WIN|LOSS|DRAW|VOID): (\S+) (CALL|PUT)", "{1}: {2} {3}"),
+    (r"Balance (\$\S+) · session (\S+) · (\d+) trades", "الرصيد {1} · الجلسة {2} · الصفقات {3}"),
+    (r"(CALL|PUT) (.+) · (\S+) (\$\S+)", "{1} {2} · {3} {4}"),
+]
+PATTERNS = [(re.compile(a, re.S), b) for a, b in _P]
+
+
+# ====================================================================== shaping + bidi
+_reshaper = None
+_LIG = {(0xFEDF, 0xFE8E): 0xFEFB, (0xFEE0, 0xFE8E): 0xFEFC, (0xFEDF, 0xFE82): 0xFEF5, (0xFEE0, 0xFE82): 0xFEF6,
+        (0xFEDF, 0xFE84): 0xFEF7, (0xFEE0, 0xFE84): 0xFEF8, (0xFEDF, 0xFE88): 0xFEF9, (0xFEE0, 0xFE88): 0xFEFA}
+_MIRROR = {"(": ")", ")": "(", "[": "]", "]": "[", "{": "}", "}": "{", "<": ">", ">": "<", "«": "»", "»": "«"}
+_ATTACH = set("$%+-.,:/#'")
+
+
+def _reshape(chars):
+    """Joined Arabic letter forms, same length as the input (lam-alef pairs → ligature + None)."""
+    global _reshaper
+    if _reshaper is None:
+        from arabic_reshaper import ArabicReshaper
+        _reshaper = ArabicReshaper(configuration={"support_ligatures": False, "delete_harakat": False,
+                                                  "delete_tatweel": False, "shift_harakat_position": False})
+    s = "".join(chars)
+    out = _reshaper.reshape(s)
+    if len(out) != len(s):              # should not happen; fall back to unjoined letters
+        return list(chars)
+    out = list(out)
+    for i in range(len(out) - 1):
+        if out[i] is None:
+            continue
+        lig = _LIG.get((ord(out[i]), ord(out[i + 1])))
+        if lig:
+            out[i], out[i + 1] = chr(lig), None
+    return out
+
+
+def _klass(ch):
+    if ch is None:
+        return "N"
+    if _AR.match(ch) or ch in "،؛؟":
+        return "R"
+    return "L" if ch.isalnum() else "N"
+
+
+def _visual_order(chars):
+    """Indices of one line in display order (base direction right-to-left)."""
+    n = len(chars)
+    k = [_klass(c) for c in chars]
+    for _ in range(3):                  # $12.5%, +4.25, 1,000 … stick to their numbers
+        changed = False
+        for i, c in enumerate(chars):
+            if k[i] == "N" and c in _ATTACH and ((i and k[i - 1] == "L") or (i + 1 < n and k[i + 1] == "L")):
+                k[i], changed = "L", True
+        if not changed:
+            break
+    for i in range(n):                  # neutrals between two LTR runs stay LTR
+        if k[i] == "N":
+            p = next((k[j] for j in range(i - 1, -1, -1) if k[j] != "N"), "R")
+            q = next((k[j] for j in range(i + 1, n) if k[j] != "N"), "R")
+            k[i] = "L" if p == q == "L" else "R"
+    order = list(range(n))[::-1]
+    out, i = [], 0
+    while i < n:
+        if k[order[i]] == "L":
+            j = i
+            while j < n and k[order[j]] == "L":
+                j += 1
+            out.extend(order[i:j][::-1])
+            i = j
+        else:
+            out.append(order[i])
+            i += 1
+    return out, k
+
+
+_TAG = re.compile(r"\[(/?)([a-z_]+)(?:=([^\]]*))?\]")
+
+
+def _parse(text, markup):
+    """[(char, style-tuple)] with markup tags turned into styles."""
+    if not markup:
+        return [(c, ()) for c in text]
+    res, stack, pos = [], [], 0
+    for m in _TAG.finditer(text):
+        res.extend((c, tuple(stack)) for c in _unescape(text[pos:m.start()]))
+        close, name, val = m.groups()
+        if close:
+            for j in range(len(stack) - 1, -1, -1):
+                if stack[j].split("=")[0] == name:
+                    del stack[j]
+                    break
+        else:
+            stack.append(name + ("=" + val if val is not None else ""))
+        pos = m.end()
+    res.extend((c, tuple(stack)) for c in _unescape(text[pos:]))
+    return res
+
+
+def _unescape(s):
+    return s.replace("&bl;", "[").replace("&br;", "]").replace("&amp;", "&")
+
+
+def _escape(s):
+    return s.replace("&", "&amp;").replace("[", "&bl;").replace("]", "&br;")
+
+
+def _emit(items, markup):
+    if not markup:
+        return "".join(c for c, _ in items)
+    out, i = [], 0
+    while i < len(items):
+        st = items[i][1]
+        j = i
+        while j < len(items) and items[j][1] == st:
+            j += 1
+        body = _escape("".join(c for c, _ in items[i:j]))
+        out.append("".join(f"[{t}]" for t in st) + body + "".join(f"[/{t.split('=')[0]}]" for t in reversed(st)))
+        i = j
+    return "".join(out)
+
+
+def visual(text, markup=False, measure=None, width=None):
+    """Logical text → display text: joined letters, wrapped to `width`, each line right-to-left."""
+    items = _parse(text, markup)
+    lines_out, para = [], []
+    for item in items + [("\n", ())]:
+        if item[0] != "\n":
+            para.append(item)
+            continue
+        chars = [c for c, _ in para]
+        if not any(_AR.match(c) for c in chars):
+            lines_out.append(_emit(para, markup))
+            para = []
+            continue
+        shaped = _reshape(chars)
+        para = [(shaped[i], para[i][1]) for i in range(len(para))]
+        for line in _wrap(para, measure, width):
+            idx, k = _visual_order([c for c, _ in line])
+            row = []
+            for i in idx:
+                c, st = line[i]
+                if c is None:
+                    continue
+                if k[i] == "R":
+                    c = _MIRROR.get(c, c)
+                row.append((c, st))
+            lines_out.append(_emit(row, markup))
+        para = []
+    return "\n".join(lines_out)
+
+
+def _wrap(para, measure, width):
+    if not measure or not width:
+        return [para]
+    words, cur = [], []
+    for it in para:                     # words keep their trailing space
+        cur.append(it)
+        if it[0] == " ":
+            words.append(cur)
+            cur = []
+    if cur:
+        words.append(cur)
+    lines, line, w = [], [], 0.0
+    for word in words:
+        txt = "".join(c for c, _ in word if c)
+        ww = measure(txt.rstrip(" "))[0] * (1.06 if any("b" == s for _, st in word for s in st) else 1.0)
+        sw = measure(txt)[0] - measure(txt.rstrip(" "))[0] if txt.endswith(" ") else 0
+        if line and w + ww > width:
+            while line and line[-1][0] == " ":
+                line.pop()
+            lines.append(line)
+            line, w = [], 0.0
+        line.extend(word)
+        w += ww + sw
+    while line and line[-1][0] == " ":
+        line.pop()
+    lines.append(line)
+    return lines
+
+
+# ====================================================================== Kivy integration
+_FLIP = {"left": "right", "right": "left"}
+FONT_MAP = {"Roboto": "ArabicUI", "Montserrat": "ArabicUI", "MontserratSemi": "ArabicUISemi"}
+_installed = []
+
+
+def _prepare(core):
+    """Pick the Arabic font / mirrored alignment for this core label (idempotent across renders)."""
+    o = core.options
+    ar = has_arabic(core.text)
+    src = o["font_name"]
+    last = getattr(core, "_i18n_font", None)
+    if last and src == last[1]:
+        src = last[0]
+    font = FONT_MAP.get(src, "ArabicUI") if ar and src != "Icons" else src
+    if font != o["font_name"]:
+        o["font_name"] = font
+        core.resolve_font_name()
+    core._i18n_font = (src, font)
+    h = o["halign"]
+    lh = getattr(core, "_i18n_h", None)
+    if lh and h == lh[1]:
+        h = lh[0]
+    nh = _FLIP.get(h, h) if RTL else h
+    o["halign"] = nh
+    core._i18n_h = (h, nh)
+    sf = o.get("shorten_from", "center")             # cut Arabic at its (visual) left end
+    ls = getattr(core, "_i18n_s", None)
+    if ls and sf == ls[1]:
+        sf = ls[0]
+    ns = _FLIP.get(sf, sf) if ar else sf
+    o["shorten_from"] = ns
+    core._i18n_s = (sf, ns)
+    return ar
+
+
+def _patched(orig, markup):
+    def render(self, real=False):
+        if real:
+            return orig(self, real)
+        if not _prepare(self):
+            return orig(self, real)
+        logical = self._text
+        uw = self.text_size[0]
+        o = self.options
+        width = None
+        if uw is not None and not o.get("shorten"):
+            width = max(1, uw - o["padding"][0] - o["padding"][2] - 4)
+        try:
+            self._text = visual(logical, markup, self.get_extents, width)
+        except Exception:
+            return orig(self, real)
+        try:
+            return orig(self, real)
+        finally:
+            self._text = logical
+    return render
+
+
+def _mirror(orig):
+    def do_layout(self, *a):
+        orig(self, *a)
+        if RTL and not getattr(self, "ltr", False):
+            horizontal = getattr(self, "orientation", "") in ("horizontal", "lr-tb") or \
+                (getattr(self, "cols", None) or 0) > 1
+            if horizontal:
+                for c in self.children:
+                    c.x = self.x + self.right - c.right
+    return do_layout
+
+
+def install():
+    if _installed:
+        return
+    _installed.append(True)
+    from kivy.core.text import Label as CoreLabel, LabelBase
+    from kivy.core.text.markup import MarkupLabel
+    from kivy.uix.boxlayout import BoxLayout
+    from kivy.uix.gridlayout import GridLayout
+    reg, med, bold = (os.path.join(FONTS, f"ArabicUI-{w}.ttf") for w in ("Regular", "Medium", "Bold"))
+    if os.path.exists(reg):
+        LabelBase.register("ArabicUI", fn_regular=reg, fn_bold=bold)
+        LabelBase.register("ArabicUISemi", fn_regular=med, fn_bold=bold)
+    CoreLabel.render = _patched(CoreLabel.render, False)
+    MarkupLabel.render = _patched(MarkupLabel.render, True)
+    BoxLayout.do_layout = _mirror(BoxLayout.do_layout)
+    GridLayout.do_layout = _mirror(GridLayout.do_layout)
