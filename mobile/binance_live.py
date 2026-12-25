@@ -10,6 +10,7 @@ Testnet (testnet.binance.vision) uses free test funds and is the default.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import hmac
 import json
 import time
@@ -55,7 +56,8 @@ def fmt_dec(d: Decimal) -> str:
 
 class Client:
     def __init__(self, key: str, secret: str, testnet: bool = True, base: str | None = None, timeout: int = 10):
-        self.key, self.secret, self.testnet = key.strip(), secret.strip(), testnet
+        clean = lambda v: "".join(str(v or "").split())        # pasted keys often carry spaces / line breaks
+        self.key, self.secret, self.testnet = clean(key), clean(secret), testnet
         self.base = base or (TESTNET if testnet else LIVE)
         self.timeout = timeout
         self.offset_ms = 0
@@ -66,6 +68,10 @@ class Client:
         return hmac.new(self.secret.encode(), query.encode(), hashlib.sha256).hexdigest()
 
     def _req(self, method: str, path: str, params: dict | None = None, signed: bool = False, _retry=True):
+        if signed and not (self.key and self.secret):
+            raise BinanceError(-2, "Enter both the API key and the secret key")
+        if not (self.key.isascii() and self.secret.isascii()):
+            raise BinanceError(-2014, "API key format is invalid")
         params = {k: v for k, v in (params or {}).items() if v is not None}
         if signed:
             params["recvWindow"] = 5000
@@ -94,6 +100,10 @@ class Client:
             raise BinanceError(code, msg, e.code)
         except urllib.error.URLError as e:
             raise BinanceError(-1, f"Network error: {e.reason}")
+        except ValueError:                                      # not JSON (captive portal, proxy page…)
+            raise BinanceError(-1, "Network error: unexpected answer, check your internet connection")
+        except (OSError, http.client.HTTPException) as e:       # timeout, reset, TLS…
+            raise BinanceError(-1, f"Network error: {type(e).__name__}")
 
     def sync_time(self) -> None:
         t0 = time.time() * 1000

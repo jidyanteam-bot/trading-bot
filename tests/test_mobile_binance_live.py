@@ -90,3 +90,25 @@ def test_secure_store_roundtrip(tmp_path):
     assert oct(os.stat(tmp_path / secure_store.FILE).st_mode)[-3:] == "600"
     secure_store.clear(str(tmp_path))
     assert secure_store.load(str(tmp_path)) is None
+
+
+def test_pasted_key_with_spaces_and_bad_input():
+    f = FakeBinance()
+    try:
+        c = bl.Client(" " + f.key[:30] + "\n" + f.key[30:] + " ", f.secret + "\n", testnet=False, base=f.url)
+        assert c.connect()["can_trade"]
+        with pytest.raises(bl.BinanceError) as e:
+            bl.Client("", "", testnet=False, base=f.url).account()
+        assert e.value.code == -2
+        with pytest.raises(bl.BinanceError) as e:
+            bl.Client("مفتاح", f.secret, testnet=False, base=f.url).account()
+        assert e.value.code == -2014
+    finally:
+        f.stop()
+
+
+def test_unreachable_server_is_a_network_error():
+    c = bl.Client("k", "s", testnet=False, base="http://127.0.0.1:9", timeout=2)
+    with pytest.raises(bl.BinanceError) as e:
+        c.account()
+    assert e.value.code == -1 and "Network error" in bl.explain(e.value)

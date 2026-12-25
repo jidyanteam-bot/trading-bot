@@ -124,6 +124,7 @@ class DemoRobot:
                 t.result, t.exit, t.pnl = "VOID", None, 0.0
                 self.balance = round(self.balance + t.stake, 2)       # refund
                 self.history.append(t)
+                del self.history[:-500]          # the service runs for weeks: keep it bounded
                 self.open = None
                 return f"VOID {t.asset}: expiry candle unavailable (app was closed) — stake refunded"
             return None                  # that candle has not closed yet
@@ -136,6 +137,7 @@ class DemoRobot:
             t.pnl = round(t.stake * (t.payout or self.cfg.payout) if won else -t.stake, 2)
         self.balance = round(self.balance + t.stake + t.pnl, 2)   # stake was reserved at entry
         self.history.append(t)
+        del self.history[:-500]          # the service runs for weeks: keep it bounded
         self.open = None
         return f"{t.result} {t.asset} {t.direction} {t.pnl:+.2f}  (entry {t.entry:g} to {exit_:g})"
 

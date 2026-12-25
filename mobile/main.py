@@ -69,7 +69,7 @@ SCREENS = ["signals", "robot", "chart", "history", "account"]
 POCKET_URL = pocket.URL
 R_TEST = "See how this indicator would have done on the last ~12 hours of 1-minute candles."
 APP_NAME = "TRADE FALCONS"
-APP_VERSION = "1.8.0"
+APP_VERSION = "1.8.1"
 WELCOME_KEY = "welcome_v3"     # bump to show the welcome screen again after an update          # keep in step with buildozer.spec
 
 
@@ -113,6 +113,25 @@ def fmt(x):
     if x is None or x != x:
         return "-"
     return f"{x:,.2f}" if x >= 100 else f"{x:.5f}" if x < 10 else f"{x:.3f}"
+
+
+_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٫٬", "01234567890123456789.,")
+
+
+def parse_num(text):
+    """'10', '10.5', '10,5', '1,000', '١٠٫٥', '$ 25' → float; None when it is not a number."""
+    t = str(text or "").translate(_DIGITS).replace("$", "").replace("%", "").replace(" ", "").replace("\u00a0", "")
+    if "," in t and "." in t:
+        t = t.replace(",", "")
+    elif t.count(",") == 1 and len(t.split(",")[1]) != 3:
+        t = t.replace(",", ".")                                    # decimal comma
+    else:
+        t = t.replace(",", "")
+    try:
+        v = float(t)
+    except ValueError:
+        return None
+    return v if v == v and abs(v) != float("inf") else None
 
 
 def make(cls, **props):
@@ -193,6 +212,8 @@ class SignalsApp(App):
     live_has_orders = BooleanProperty(False)
     live_msg = StringProperty("")
     live_amount = StringProperty("10")
+    _live_refreshing = False
+    _live_cancelling = False
     lb_running = BooleanProperty(False)
     lb_status = StringProperty("")
     lb_positions = StringProperty("")
@@ -548,10 +569,8 @@ class SignalsApp(App):
         self.r_method, self.r_method_title = key, mtitle(key)
 
     def _num(self, s, default):
-        try:
-            return max(0.0, float(str(s).replace("$", "").replace(",", "").strip()))
-        except ValueError:
-            return default
+        v = parse_num(s)
+        return default if v is None else max(0.0, v)
 
     def _form_config(self) -> RobotConfig:
         return RobotConfig(asset=self.r_asset, watchlist=self.symbols("pocket"), method=self.r_method,
@@ -1204,9 +1223,18 @@ class SignalsApp(App):
         def done(res):
             self.live_busy = False
             if isinstance(res, Exception):
+                offline = isinstance(res, binance_live.BinanceError) and res.code in (-1, 451)
+                if not save and offline:          # saved key, no internet: stay connected, retry on Refresh
+                    self.live, self.live_connected = client, True
+                    env = tr("TESTNET · test money") if self.live_testnet else tr("LIVE · real money")
+                    self.live_status = f"{tr('Offline')} · {env}"
+                    self.live_msg = "[color=@amber]" + tr(binance_live.explain(res)) + "[/color]\n" + \
+                        tr("Tap Refresh when you are back online.")
+                    return
                 self.live_msg = "[color=@red]" + tr(binance_live.explain(res)) + "[/color]"
-                if not save:                      # saved key no longer valid: keep it, show why
-                    self.live_msg = tr("Saved key could not connect: {err}", err=tr(binance_live.explain(res)))
+                if not save:                      # saved key rejected: keep it, show why
+                    self.live_msg = "[color=@red]" + tr("Saved key could not connect: {err}",
+                                                        err=tr(binance_live.explain(res))) + "[/color]"
                 return
             if save:
                 try:
@@ -1236,17 +1264,22 @@ class SignalsApp(App):
 
     def live_refresh(self):
         c = self.live
-        if not c:
+        if not c or self._live_refreshing:
             return
+        self._live_refreshing = True
 
         def work():
             acc = c.account()
             return acc, c.open_orders()
 
         def done(res):
+            self._live_refreshing = False
+            if c is not self.live:               # disconnected meanwhile
+                return
             if isinstance(res, Exception):
                 self.live_msg = "[color=@red]" + tr(binance_live.explain(res)) + "[/color]"
                 return
+            self.live_msg = "" if self.live_msg.startswith("[color=@amber]") else self.live_msg
             acc, orders = res
             self._live_show({"balances": acc["balances"], "checked": not c.testnet})
             self.live_has_orders = bool(orders)
@@ -1259,8 +1292,9 @@ class SignalsApp(App):
 
     def live_cancel_orders(self):
         c = self.live
-        if not c:
+        if not c or self._live_cancelling:
             return
+        self._live_cancelling = True
 
         def work():
             syms = sorted({o["symbol"] for o in c.open_orders()})
@@ -1269,10 +1303,22 @@ class SignalsApp(App):
             return len(syms)
 
         def done(res):
+            self._live_cancelling = False
             self.live_msg = ("[color=@red]" + tr(binance_live.explain(res)) + "[/color]" if isinstance(res, Exception)
                              else tr("Open orders cancelled"))
             self.live_refresh()
         self._bg(work, done)
+
+    def live_disconnect_ask(self):
+        body = tr("The API keys will be deleted from this phone. Your Binance account, coins and open orders "
+                  "are not touched.")
+        if self.lb_running:
+            body += "\n\n" + tr("The automatic robot will be stopped.")
+
+        def ok(pop, _):
+            pop.dismiss()
+            self.live_disconnect()
+        self._confirm(tr("Disconnect Binance?"), body, tr("Disconnect"), ok)
 
     def live_disconnect(self):
         if self.lb_running:
@@ -1319,8 +1365,17 @@ class SignalsApp(App):
         if not self.live:
             return
         cfg = self._lb_config()
+        err = None
         if not cfg["symbols"]:
-            self.live_msg = "[color=@red]" + tr("Add Binance USDT symbols in Settings first.") + "[/color]"
+            err = tr("Add Binance USDT symbols in Settings first.")
+        elif cfg["amount"] <= 0 or cfg["max_order"] <= 0:
+            err = tr("Enter an order size and a maximum per order above 0.")
+        elif cfg["amount"] > cfg["max_order"]:
+            err = tr("The order size is above your maximum per order.")
+        elif cfg["daily_loss"] <= 0:
+            err = tr("Enter a daily loss limit above 0.")
+        if err:
+            self.live_msg = "[color=@red]" + err + "[/color]"
             return
         body = (self._env_line() + "\n\n" + tr(
             "The robot will place REAL orders automatically, without asking each time:\n"

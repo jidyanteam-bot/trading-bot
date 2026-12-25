@@ -493,7 +493,10 @@ class PocketTracker:
         return cls(d.get("open", []), d.get("closed", []))
 
     def to_dict(self) -> dict:
-        return {"open": self.open, "closed": self.closed[-500:]}
+        now = time.time()
+        self.open = [s for s in self.open if now < s["due"] + 6 * 3600][-200:]   # never graded: dropped
+        self.closed = self.closed[-500:]
+        return {"open": self.open, "closed": self.closed}
 
     def has_open(self, asset: str) -> bool:
         return any(s["asset"] == asset for s in self.open)

@@ -84,6 +84,7 @@ S = [
  (23.6, lambda: card().ids.act.trigger_action(0)),
  (23.8, lambda: ok("Pocket button copies signal and opens Pocket Option", OPENED and "pocketoption" in OPENED[-1], app.status)),
  (24, lambda: app.go("account")), (24.5, lambda: press(i18n.tr("Disconnect and delete keys"))),
+ (24.8, lambda: (ok("disconnect asks first", app.live_connected), press(i18n.tr("Disconnect")))),
  (25, lambda: ok("disconnect deletes keys", not app.live_connected and main.secure_store.load(app.data_dir) is None)),
  (25.2, lambda: (open(OUT + "res.txt", "w").write("\n".join(" | ".join(r) for r in R) + "\nMISS:" + repr(sorted(MISS))), app.stop())),
 ]

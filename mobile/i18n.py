@@ -288,6 +288,17 @@ AR = {
         "الوقف والهدف لم يعودا مناسبين للسعر الحالي؛ انتظر إشارة جديدة",
     "Bought, but the amount is too small for an automatic stop loss / take profit":
         "تم الشراء، لكن الكمية صغيرة جداً لوضع وقف خسارة / جني ربح تلقائي",
+    # ---- account hardening
+    'Offline': 'غير متصل',
+    'Tap Refresh when you are back online.': 'اضغط «تحديث» عند عودة الإنترنت.',
+    'Network error: unexpected answer, check your internet connection': 'خطأ في الشبكة: رد غير متوقع، تحقق من اتصال الإنترنت',
+    'The API keys will be deleted from this phone. Your Binance account, coins and open orders are not touched.': 'ستُحذف مفاتيح API من هذا الهاتف. حسابك في Binance وعملاتك وأوامرك المفتوحة لن تتأثر.',
+    'The automatic robot will be stopped.': 'سيتوقف الروبوت التلقائي.',
+    'Disconnect Binance?': 'فصل حساب Binance؟',
+    'Disconnect': 'فصل',
+    'Enter an order size and a maximum per order above 0.': 'أدخل حجم أمر وحداً أقصى للأمر أكبر من 0.',
+    'The order size is above your maximum per order.': 'حجم الأمر أكبر من الحد الأقصى للأمر.',
+    'Enter a daily loss limit above 0.': 'أدخل حد خسارة يومي أكبر من 0.',
     # ---- robot vs manual trades
     'Robot vs my trades': 'الروبوت مقابل صفقاتي',
     'Record my trade': 'تسجيل صفقتي',

@@ -111,6 +111,7 @@ class LiveBot:
         self.day_pnl += pnl
         self.closed.append({"symbol": sym, "entry": pos["entry"], "spent": pos["spent"], "received": received,
                             "pnl": pnl, "opened": pos["opened"], "closed": time.time(), "how": how})
+        del self.closed[:-50]
         return f"Closed {sym} ({how}) {pnl:+.2f} USDT"
 
     def check_positions(self) -> list:
