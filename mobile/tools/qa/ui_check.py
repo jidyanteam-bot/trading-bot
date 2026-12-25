@@ -141,7 +141,7 @@ at(69, lambda: ok("language → English", i18n.LANG == "en" and find("Signals", 
 at(69.1, lambda: [press(n, "label") for n in ("Robot", "Chart", "History", "Signals")])
 at(70, lambda: ok("bottom navigation", app.sm.current == "signals"))
 def finish():
-    with open("os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui_check_results.txt")", "w") as f:
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui_check_results.txt"), "w") as f:
         for r in R: f.write(" | ".join(r) + "\n")
     app.stop()
 at(70.5, finish)

@@ -6,3 +6,4 @@ __pycache__/
 *.log
 mobile/.buildozer/
 mobile/bin/
+ui_check_results.txt
