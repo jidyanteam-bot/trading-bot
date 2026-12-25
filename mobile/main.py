@@ -54,6 +54,7 @@ DEFAULTS = {
     "demo_balance": "1000",
     "notify": True,
     "pocket_sync": True,
+    "halal": False,
 }
 UNIVERSE = [  # symbol, label, group
     ("BTC/USDT", "Bitcoin", "Crypto"), ("ETH/USDT", "Ethereum", "Crypto"), ("SOL/USDT", "Solana", "Crypto"),
@@ -64,12 +65,18 @@ UNIVERSE = [  # symbol, label, group
     ("GC=F", "Gold futures", "Commodity"), ("CL=F", "Crude oil futures", "Commodity"),
     ("^GSPC", "S&P 500", "Index"), ("^NDX", "Nasdaq 100", "Index"),
 ]
+UNIVERSE += [h for h in pocket.HALAL if h[0] not in {u[0] for u in UNIVERSE}]   # all real-market halal assets
 LABELS = {s: l for s, l, _ in UNIVERSE}
 SCREENS = ["signals", "robot", "chart", "history", "account"]
 POCKET_URL = pocket.URL
+HALAL_NOTE = ("Halal mode: only real-market assets (no OTC) — currency pairs, gold, silver and other commodities, "
+              "and major crypto. Indices, company stocks and meme coins are hidden. On Pocket Option pick the asset "
+              "WITHOUT 'OTC': OTC prices are made by the broker, while the app's signals use real market prices. "
+              "This filters assets only: many scholars consider fixed-time (binary) trades impermissible, so ask a "
+              "scholar you trust.")
 R_TEST = "See how this indicator would have done on the last ~12 hours of 1-minute candles."
 APP_NAME = "TRADE FALCONS"
-APP_VERSION = "1.9.2"
+APP_VERSION = "1.10.0"
 WELCOME_KEY = "welcome_v3"     # bump to show the welcome screen again after an update          # keep in step with buildozer.spec
 
 
@@ -87,6 +94,7 @@ theme.register_fonts()
 
 class SignalCard(BoxLayout):
     symbol = StringProperty("")
+    title = StringProperty("")              # shown name ('' = symbol); Pocket: the platform's asset name
     name = StringProperty("")
     side = StringProperty("")
     kind = StringProperty("wait")          # buy | sell | wait | warn | error
@@ -467,7 +475,11 @@ class SignalsApp(App):
 
     def symbols(self, market=None):
         key = "binance_symbols" if (market or self.market) == "binance" else "pocket_assets"
-        return [s.strip() for s in self.settings[key].split(",") if s.strip()]
+        syms = [s.strip() for s in self.settings[key].split(",") if s.strip()]
+        if self.settings.get("halal"):                      # halal mode: only the real-market halal list
+            syms = [s for s in syms if pocket.is_halal(s)] or [
+                s.strip() for s in (pocket.HALAL_DEFAULT_BINANCE if key == "binance_symbols" else pocket.HALAL_DEFAULT).split(",")]
+        return syms
 
     def refresh(self):
         if self.busy:
@@ -540,6 +552,9 @@ class SignalsApp(App):
         box.clear_widgets()
         for s in self.results:
             c = SignalCard(symbol=s["symbol"], name=label_of(s["symbol"]) if label_of(s["symbol"]) != s["symbol"] else "")
+            if self.market == "pocket":          # as named on Pocket Option; the app's prices are the real market
+                c.title = pocket.name(s["symbol"])
+                c.name = tr("Real market · pick it without OTC")
             if "error" in s:
                 c.side, c.kind, c.price, c.line1 = tr("ERROR"), "error", "—", s["error"]
                 c.reasons = tr("Check the internet connection or the symbol name (Settings).")
@@ -638,6 +653,9 @@ class SignalsApp(App):
         cfg = self._form_config()
         if cfg.amount <= 0:
             self.r_test = tr("[color=@red]Enter an amount above 0.[/color]")
+            return
+        if self.settings.get("halal") and cfg.asset != "AUTO" and not pocket.is_halal(cfg.asset):
+            self.r_test = "[color=@red]" + tr("This asset is not in the halal list (Settings, halal mode).") + "[/color]"
             return
         if cfg.stake_mode == "fixed" and cfg.amount < pocket.MIN_STAKE:
             self.r_test = tr("[color=@red]Pocket Option's minimum trade is $1.[/color]")
@@ -1112,7 +1130,13 @@ class SignalsApp(App):
                                       "(Settings, Pocket assets)."))
                 it.bind(on_release=lambda *_: choose("AUTO"))
                 lst.add_widget(it)
-            items = [u for u in UNIVERSE if q in u[0].lower() or q in u[1].lower() or q in tr(u[1]).lower()]
+            pool = pocket.HALAL if self.settings.get("halal") else UNIVERSE
+            items = [u for u in pool if q in u[0].lower() or q in u[1].lower() or q in tr(u[1]).lower()]
+            if self.settings.get("halal") and q and not items:
+                lst.add_widget(make("ListItem", title=tr("Not in the halal list"),
+                                    subtitle=tr("Halal mode is on (Settings): only real-market currencies, metals, "
+                                                "commodities and major crypto.")))
+                return
             if q and not items:
                 items = [(search.text.strip().upper(), "Custom symbol", "Custom")]
             for sym, name, group in items:
@@ -1179,6 +1203,7 @@ class SignalsApp(App):
         form.bind(minimum_height=form.setter("height"))
         choice = {"theme": self.settings.get("theme", "system"), "notify": bool(self.settings.get("notify")),
                   "pocket_sync": bool(self.settings.get("pocket_sync", True)),
+                  "halal": bool(self.settings.get("halal", False)),
                   "lang": i18n.LANG}
 
         def segment(title, options, key):
@@ -1193,6 +1218,8 @@ class SignalsApp(App):
         segment("APPEARANCE", [("system", "System"), ("dark", "Dark"), ("light", "Light")], "theme")
         segment("NOTIFICATIONS", [(True, "On"), (False, "Off")], "notify")
         segment("POCKET OPTION ONE-TAP SYNC", [(True, "On"), (False, "Off")], "pocket_sync")
+        segment("HALAL MODE", [(True, "On"), (False, "Off")], "halal")
+        form.add_widget(Factory.Muted(text=tr(HALAL_NOTE), font_size="11.5sp"))
         inputs = {}
         for key, label in fields:
             f = make('Field', label=tr(label), value=str(self.settings[key]))
@@ -1224,6 +1251,13 @@ class SignalsApp(App):
                 self.settings[k] = val if (val or k == "pocket_payouts") else DEFAULTS[k]
             self.settings["notify"] = choice["notify"]
             self.settings["pocket_sync"] = choice["pocket_sync"]
+            if choice["halal"] and not self.settings.get("halal"):   # switching on: keep the halal assets you had
+                for key, default in (("pocket_assets", pocket.HALAL_DEFAULT), ("binance_symbols", pocket.HALAL_DEFAULT_BINANCE)):
+                    kept = [x.strip() for x in self.settings[key].split(",") if pocket.is_halal(x)]
+                    self.settings[key] = ", ".join(kept) if kept else default
+                if self.r_asset != "AUTO" and not pocket.is_halal(self.r_asset):
+                    self.set_robot_asset("AUTO")
+            self.settings["halal"] = choice["halal"]
             self.apply_theme(choice["theme"], save=False)
             self.store.put("settings", v=self.settings)
             if robot_runner.is_active(self.state):

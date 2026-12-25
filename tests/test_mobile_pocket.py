@@ -55,3 +55,11 @@ def test_runner_sends_sync_notification(tmp_path, monkeypatch):
     run.robot._last_bar = {}
     run.cycle()
     assert notes[-1][0] == "Demo robot" and "pocket" not in notes[-1][2]
+
+
+def test_halal_list():
+    assert pocket.is_halal("EURUSD=X") and pocket.is_halal("gc=f") and pocket.is_halal("BTC/USDT")
+    assert not pocket.is_halal("^GSPC") and not pocket.is_halal("DOGE/USDT") and not pocket.is_halal("AAPL")
+    assert len(pocket.HALAL) == len(pocket.HALAL_SET)                      # no duplicates
+    assert all(pocket.is_halal(x.strip()) for x in pocket.HALAL_DEFAULT.split(","))
+    assert pocket.name("BZ=F") == "Brent Oil" and pocket.name("SI=F") == "Silver" and pocket.name("GBPJPY=X") == "GBP/JPY"

@@ -11,9 +11,39 @@ HOST = "pocketoption.com"
 MIN_STAKE = 1.0                    # Pocket Option's smallest trade amount ($)
 EXPIRIES = (1, 3, 5, 15, 30)       # minutes, as offered on the platform
 
-_CRYPTO = {"BTC": "Bitcoin", "ETH": "Ethereum", "SOL": "Solana", "XRP": "Ripple", "LTC": "Litecoin",
+_CRYPTO = {"BTC": "Bitcoin", "ETH": "Ethereum", "SOL": "Solana", "XRP": "Ripple", "LTC": "Litecoin", "BCH": "Bitcoin Cash",
            "BNB": "BNB", "DOGE": "Dogecoin", "ADA": "Cardano", "DOT": "Polkadot", "TRX": "TRON",
            "AVAX": "Avalanche", "LINK": "Chainlink", "MATIC": "Polygon", "TON": "Toncoin"}
+
+
+# Real-market assets (not OTC) for halal mode: currency pairs, precious metals, commodities and major crypto.
+# Indices and company stocks are left out (they include banks, alcohol, gambling…); meme coins are left out too.
+HALAL = [
+    ("EURUSD=X", "EUR/USD", "Currencies"), ("GBPUSD=X", "GBP/USD", "Currencies"), ("USDJPY=X", "USD/JPY", "Currencies"),
+    ("AUDUSD=X", "AUD/USD", "Currencies"), ("USDCAD=X", "USD/CAD", "Currencies"), ("USDCHF=X", "USD/CHF", "Currencies"),
+    ("NZDUSD=X", "NZD/USD", "Currencies"), ("EURGBP=X", "EUR/GBP", "Currencies"), ("EURJPY=X", "EUR/JPY", "Currencies"),
+    ("GBPJPY=X", "GBP/JPY", "Currencies"), ("AUDJPY=X", "AUD/JPY", "Currencies"), ("EURCHF=X", "EUR/CHF", "Currencies"),
+    ("EURAUD=X", "EUR/AUD", "Currencies"), ("EURCAD=X", "EUR/CAD", "Currencies"), ("GBPAUD=X", "GBP/AUD", "Currencies"),
+    ("GBPCAD=X", "GBP/CAD", "Currencies"), ("GBPCHF=X", "GBP/CHF", "Currencies"), ("AUDCAD=X", "AUD/CAD", "Currencies"),
+    ("AUDCHF=X", "AUD/CHF", "Currencies"), ("CADJPY=X", "CAD/JPY", "Currencies"), ("CHFJPY=X", "CHF/JPY", "Currencies"),
+    ("NZDJPY=X", "NZD/JPY", "Currencies"), ("CADCHF=X", "CAD/CHF", "Currencies"),
+    ("GC=F", "Gold", "Metals"), ("SI=F", "Silver", "Metals"), ("PL=F", "Platinum", "Metals"), ("PA=F", "Palladium", "Metals"),
+    ("HG=F", "Copper", "Metals"),
+    ("BZ=F", "Brent Oil", "Energy"), ("CL=F", "WTI Crude Oil", "Energy"), ("NG=F", "Natural Gas", "Energy"),
+    ("BTC/USDT", "Bitcoin", "Crypto"), ("ETH/USDT", "Ethereum", "Crypto"), ("LTC/USDT", "Litecoin", "Crypto"),
+    ("XRP/USDT", "Ripple", "Crypto"), ("BCH/USDT", "Bitcoin Cash", "Crypto"), ("SOL/USDT", "Solana", "Crypto"),
+    ("ADA/USDT", "Cardano", "Crypto"), ("DOT/USDT", "Polkadot", "Crypto"), ("LINK/USDT", "Chainlink", "Crypto"),
+    ("AVAX/USDT", "Avalanche", "Crypto"), ("TRX/USDT", "TRON", "Crypto"), ("TON/USDT", "Toncoin", "Crypto"),
+    ("BNB/USDT", "BNB", "Crypto"),
+]
+HALAL_SET = {h[0] for h in HALAL}
+HALAL_DEFAULT = "EURUSD=X, GBPUSD=X, USDJPY=X, GC=F, BTC/USDT, ETH/USDT"
+HALAL_DEFAULT_BINANCE = "BTC/USDT, ETH/USDT, SOL/USDT, BNB/USDT"
+_COMMODITY = {h[0]: h[1] for h in HALAL if h[2] in ("Metals", "Energy")}
+
+
+def is_halal(sym: str) -> bool:
+    return sym.strip().upper() in HALAL_SET
 
 
 def name(sym: str) -> str:
@@ -21,12 +51,8 @@ def name(sym: str) -> str:
     s = sym.upper()
     if s.endswith("=X") and len(s) == 8:                 # EURUSD=X → EUR/USD
         return f"{s[:3]}/{s[3:6]}"
-    if s == "GC=F":
-        return "Gold"
-    if s == "SI=F":
-        return "Silver"
-    if s == "CL=F":
-        return "Crude Oil"
+    if s in _COMMODITY:
+        return _COMMODITY[s]
     base = re.split(r"[/\-]", s)[0].replace("USDT", "")
     return _CRYPTO.get(base, base)
 
