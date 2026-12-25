@@ -69,7 +69,7 @@ SCREENS = ["signals", "robot", "chart", "history", "account"]
 POCKET_URL = pocket.URL
 R_TEST = "See how this indicator would have done on the last ~12 hours of 1-minute candles."
 APP_NAME = "TRADE FALCONS"
-APP_VERSION = "1.9.0"
+APP_VERSION = "1.9.1"
 WELCOME_KEY = "welcome_v3"     # bump to show the welcome screen again after an update          # keep in step with buildozer.spec
 
 
@@ -213,6 +213,11 @@ class SignalsApp(App):
     live_msg = StringProperty("")
     live_amount = StringProperty("10")
     live_refreshing = BooleanProperty(False)
+    live_show_secret = BooleanProperty(False)
+    live_key_hint = StringProperty("")
+    live_secret_hint = StringProperty("")
+    _auto_ev = None
+    _failed_pair = None
     acct_tab = StringProperty("binance")
     po_linked = BooleanProperty(False)
     po_type = StringProperty("demo")
@@ -233,6 +238,7 @@ class SignalsApp(App):
 
     # ================================================================ lifecycle
     def build(self):
+        Window.softinput_mode = "below_target"      # the keyboard never hides the field being typed in
         self.title = APP_NAME
         self.icon = os.path.join(HERE, "icon.png")
         self.store = JsonStore(os.path.join(self.user_data_dir, "state.json"))
@@ -1224,9 +1230,67 @@ class SignalsApp(App):
             self.live_testnet = bool(creds.get("testnet", True))
             self._live_open(creds["key"], creds["secret"], save=False)
 
-    def live_connect(self, key, secret):
-        if self.live_busy:
+    @staticmethod
+    def _key_check(v):
+        """Binance 'System generated' (HMAC) keys are 64 letters and digits."""
+        v = "".join(str(v or "").split())
+        if not v:
+            return None, ""
+        if "BEGIN" in v or "-----" in v:
+            return False, tr("This looks like an Ed25519/RSA key. Create a System generated (HMAC) key instead.")
+        if not v.isascii() or not v.isalnum():
+            return False, tr("Only letters and digits are expected: check that you copied the whole key.")
+        if len(v) != 64:
+            return False, tr("{n} characters; Binance keys have 64. Check that you copied the whole key.", n=len(v))
+        return True, tr("64 characters, format OK")
+
+    def on_live_testnet(self, *_):
+        self._failed_pair = None              # the same key may work on the other environment
+        if getattr(self, "ui", None) is not None:
+            self.live_fields_changed()
+
+    def live_fields_changed(self):
+        ui = getattr(self, "ui", None)
+        ids = ui.ids if ui is not None else {}
+        if "live_key" not in ids:
             return
+        k_ok, k_msg = self._key_check(ids.live_key.text)
+        s_ok, s_msg = self._key_check(ids.live_secret.text)
+        self.live_key_hint = "" if k_ok is None else f"[color={'@green' if k_ok else '@amber'}]{k_msg}[/color]"
+        self.live_secret_hint = "" if s_ok is None else f"[color={'@green' if s_ok else '@amber'}]{s_msg}[/color]"
+        if self._auto_ev:
+            self._auto_ev.cancel()
+            self._auto_ev = None
+        pair = ("".join(ids.live_key.text.split()), "".join(ids.live_secret.text.split()))
+        if k_ok and s_ok and not self.live_connected and pair != self._failed_pair:
+            # both keys pasted and well-formed: connect by itself, no button needed
+            self._auto_ev = Clock.schedule_once(lambda dt: self.live_connect(*pair), 0.6)
+
+    def live_paste(self, target):
+        try:
+            from kivy.core.clipboard import Clipboard
+            text = Clipboard.paste() or ""
+        except Exception:  # noqa: BLE001
+            text = ""
+        ids = self.ui.ids
+        if not text.strip():
+            self.live_msg = "[color=@amber]" + tr("The clipboard is empty: copy the key in Binance first.") + "[/color]"
+            return
+        import re as _re
+        tokens = _re.findall(r"[A-Za-z0-9]{64}", text)
+        if len(tokens) >= 2:                     # key and secret copied together: fill both
+            ids.live_key.text, ids.live_secret.text = tokens[0], tokens[1]
+        else:
+            w = ids.live_key if target == "key" else ids.live_secret
+            w.text = tokens[0] if tokens else "".join(text.split())
+        self.live_msg = ""
+
+    def live_connect(self, key, secret):
+        if self.live_busy or self.live_connected:
+            return
+        if self._auto_ev:
+            self._auto_ev.cancel()
+            self._auto_ev = None
         self._live_open(key, secret, save=True)
 
     def _live_open(self, key, secret, save):
@@ -1245,22 +1309,29 @@ class SignalsApp(App):
                         tr("Tap Refresh when you are back online.")
                     return
                 self.live_msg = "[color=@red]" + tr(binance_live.explain(res)) + "[/color]"
+                if save:                          # don't retry the same wrong pair automatically
+                    self._failed_pair = (client.key, client.secret)
                 if not save:                      # saved key rejected: keep it, show why
                     self.live_msg = "[color=@red]" + tr("Saved key could not connect: {err}",
                                                         err=tr(binance_live.explain(res))) + "[/color]"
                 return
+            warn = ""
             if save:
                 try:
-                    secure_store.save(self.data_dir, {"key": key, "secret": secret, "testnet": self.live_testnet})
-                except Exception as e:  # noqa: BLE001
-                    self.live_msg = "[color=@red]" + tr("Could not store the key securely: {err}", err=str(e)[:80]) + "[/color]"
-                    return
+                    secure_store.save(self.data_dir, {"key": client.key, "secret": client.secret,
+                                                      "testnet": self.live_testnet})
+                except Exception as e:  # noqa: BLE001 — still connect for this session
+                    warn = "[color=@amber]" + tr("Connected, but the key could not be saved securely on this phone "
+                                                 "({err}). You will paste it again next time.", err=str(e)[:60]) + "[/color]"
                 for i in ("live_key", "live_secret"):
                     w = self.ui.ids.get(i)
                     if w is not None:
                         w.text = ""
             self.live, self.live_connected = client, True
-            self.live_msg = ""
+            self.live_msg = warn
+            self._failed_pair = None
+            self.live_key_hint = self.live_secret_hint = ""
+            self.live_show_secret = False
             self._live_show(res)
             self._live_orders_show(res.get("orders", []))
             self._render()

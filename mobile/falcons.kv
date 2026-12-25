@@ -1149,15 +1149,55 @@ BoxLayout:
                                         on_release: app.live_testnet = False
                                 Overline:
                                     text: tr('API KEY')
-                                Input:
-                                    id: live_key
-                                    hint_text: tr('Paste your API key')
+                                BoxLayout:
+                                    size_hint_y: None
+                                    height: dp(48)
+                                    spacing: dp(8)
+                                    Input:
+                                        id: live_key
+                                        hint_text: tr('Paste your API key')
+                                        keyboard_suggestions: False
+                                        on_text: app.live_fields_changed()
+                                        on_text_validate: live_secret.focus = True
+                                    SecondaryButton:
+                                        text: tr('Paste')
+                                        size_hint_x: None
+                                        width: dp(74)
+                                        height: dp(48)
+                                        on_release: app.live_paste('key')
+                                Txt:
+                                    text: app.th(app.live_key_hint, app.t)
+                                    font_size: '11.5sp'
+                                    height: self.texture_size[1] if app.live_key_hint else 0
                                 Overline:
                                     text: tr('SECRET KEY')
-                                Input:
-                                    id: live_secret
-                                    password: True
-                                    hint_text: tr('Paste your secret key')
+                                BoxLayout:
+                                    size_hint_y: None
+                                    height: dp(48)
+                                    spacing: dp(8)
+                                    Input:
+                                        id: live_secret
+                                        password: not app.live_show_secret
+                                        hint_text: tr('Paste your secret key')
+                                        keyboard_suggestions: False
+                                        on_text: app.live_fields_changed()
+                                        on_text_validate: app.live_connect(live_key.text, live_secret.text)
+                                    SecondaryButton:
+                                        text: tr('Hide') if app.live_show_secret else tr('Show')
+                                        size_hint_x: None
+                                        width: dp(64)
+                                        height: dp(48)
+                                        on_release: app.live_show_secret = not app.live_show_secret
+                                    SecondaryButton:
+                                        text: tr('Paste')
+                                        size_hint_x: None
+                                        width: dp(74)
+                                        height: dp(48)
+                                        on_release: app.live_paste('secret')
+                                Txt:
+                                    text: app.th(app.live_secret_hint, app.t)
+                                    font_size: '11.5sp'
+                                    height: self.texture_size[1] if app.live_secret_hint else 0
                                 PrimaryButton:
                                     text: tr('Connecting…') if app.live_busy else tr('Connect')
                                     disabled: app.live_busy

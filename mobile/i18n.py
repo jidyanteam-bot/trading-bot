@@ -288,6 +288,16 @@ AR = {
         "الوقف والهدف لم يعودا مناسبين للسعر الحالي؛ انتظر إشارة جديدة",
     "Bought, but the amount is too small for an automatic stop loss / take profit":
         "تم الشراء، لكن الكمية صغيرة جداً لوضع وقف خسارة / جني ربح تلقائي",
+    # ---- Binance key fields
+    'Paste': 'لصق',
+    'Show': 'إظهار',
+    'Hide': 'إخفاء',
+    'This looks like an Ed25519/RSA key. Create a System generated (HMAC) key instead.': 'يبدو أنه مفتاح Ed25519/RSA. أنشئ مفتاحاً من نوع «مولَّد من النظام» (HMAC) بدلاً منه.',
+    'Only letters and digits are expected: check that you copied the whole key.': 'المتوقع حروف وأرقام فقط: تأكد أنك نسخت المفتاح كاملاً.',
+    '{n} characters; Binance keys have 64. Check that you copied the whole key.': '{n} حرفاً؛ مفاتيح Binance من 64 حرفاً. تأكد أنك نسخت المفتاح كاملاً.',
+    '64 characters, format OK': '64 حرفاً، الصيغة صحيحة',
+    'The clipboard is empty: copy the key in Binance first.': 'الحافظة فارغة: انسخ المفتاح من Binance أولاً.',
+    'Connected, but the key could not be saved securely on this phone ({err}). You will paste it again next time.': 'تم الربط، لكن تعذّر حفظ المفتاح بأمان على هذا الهاتف ({err}). ستلصقه مرة أخرى في المرة القادمة.',
     # ---- accounts tab: Pocket Option link
     'Refreshing…': 'جارٍ التحديث…',
     'My accounts': 'حساباتي',

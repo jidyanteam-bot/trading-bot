@@ -6,7 +6,7 @@ package.domain = org.jidyan
 source.dir = .
 source.include_exts = py,png,jpg,kv,json,ttf
 source.exclude_dirs = bin, .buildozer, __pycache__, tools
-version = 1.9.0
+version = 1.9.1
 # pure-Python app: no numpy/pandas needed on the phone
 requirements = python3,kivy,certifi,plyer,charset_normalizer==3.3.2
 icon.filename = %(source.dir)s/icon.png
