@@ -150,9 +150,30 @@ class Runner:
                     self._event(e)
         elif cmd == "settings":
             self.settings = c.get("settings", self.settings)
+            if self.settings.get("halal"):
+                self._halal_filter()
         else:
             return False
         return True
+
+    def _halal_filter(self) -> None:
+        """Halal mode switched on while a robot runs: it keeps going on the halal assets only."""
+        r = self.robot.cfg
+        wl = [a for a in r.watchlist if pocket.is_halal(a)] or [x.strip() for x in pocket.HALAL_DEFAULT.split(",")]
+        if wl != list(r.watchlist) or (r.asset != "AUTO" and not pocket.is_halal(r.asset)):
+            r.watchlist = wl
+            if r.asset != "AUTO" and not pocket.is_halal(r.asset):
+                r.asset = "AUTO"
+            if self.robot.running:
+                self._log("Halal mode: robot now trades halal assets only")
+        lc = self.live.cfg
+        syms = [x for x in lc.symbols if pocket.is_halal(x)]
+        if syms != list(lc.symbols):
+            if not syms and self.live.running:
+                self.live.stop("halal mode: no halal coin left in the list")
+            lc.symbols = syms or [x.strip() for x in pocket.HALAL_DEFAULT_BINANCE.split(",")]
+            if self.live.running:
+                self._log("Halal mode: Binance robot now trades halal coins only")
 
     # ---------------------------------------------------------------- trading cycle
     def due(self, now: float) -> bool:

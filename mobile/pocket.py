@@ -42,6 +42,27 @@ HALAL_DEFAULT_BINANCE = "BTC/USDT, ETH/USDT, SOL/USDT, BNB/USDT"
 _COMMODITY = {h[0]: h[1] for h in HALAL if h[2] in ("Metals", "Energy")}
 
 
+_ALIASES = {"GC=F": "xauusd gold", "SI=F": "xagusd silver", "PL=F": "xptusd platinum", "PA=F": "xpdusd palladium",
+            "HG=F": "copper", "BZ=F": "ukbrent brent", "CL=F": "usoil wti crude", "NG=F": "natgas xngusd"}
+
+
+def _compact(t: str) -> str:
+    return "".join(c for c in t.lower() if c.isalnum())
+
+
+def matches(q: str, sym: str, label: str, shown: str = "") -> bool:
+    """Find an asset by symbol, name (English or shown language) or Pocket Option's name (XAUUSD, UKBrent, BTCUSD)."""
+    q = q.strip().lower()
+    if not q:
+        return True
+    names = [sym, label, shown] + _ALIASES.get(sym, "").split()
+    if q in " ".join(names).lower():
+        return True
+    qn = _compact(q)
+    forms = [_compact(n) for n in names] + [_compact(sym.split("=")[0]), _compact(sym).replace("usdt", "usd")]
+    return bool(qn) and any(f.startswith(qn) or qn in f and len(qn) >= 4 for f in forms)
+
+
 def is_halal(sym: str) -> bool:
     return sym.strip().upper() in HALAL_SET
 

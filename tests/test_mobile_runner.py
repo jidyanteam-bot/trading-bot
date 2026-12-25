@@ -60,3 +60,15 @@ def test_loop_exits_when_idle(tmp_path, monkeypatch):
     r = rr.Runner(str(tmp_path))
     r.loop(exit_when_idle=True)                                   # returns instead of spinning forever
     assert "heartbeat" in rr.read_state(str(tmp_path))
+
+
+def test_halal_mode_filters_running_robots(tmp_path):
+    r = rr.Runner(str(tmp_path))
+    r.robot.start(RobotConfig(asset="^GSPC", watchlist=["^GSPC", "BTC/USDT", "DOGE/USDT"]))
+    r.live.cfg.symbols = ["DOGE/USDT", "ETH/USDT"]
+    r._apply({"cmd": "settings", "settings": {"halal": True}})
+    assert r.robot.running and r.robot.cfg.asset == "AUTO" and r.robot.cfg.watchlist == ["BTC/USDT"]
+    assert r.live.cfg.symbols == ["ETH/USDT"]
+    r.live.cfg.symbols, r.live.running = ["DOGE/USDT"], True
+    r._apply({"cmd": "settings", "settings": {"halal": True}})
+    assert not r.live.running and "halal" in r.live.stop_reason

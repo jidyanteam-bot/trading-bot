@@ -289,6 +289,7 @@ AR = {
     "Bought, but the amount is too small for an automatic stop loss / take profit":
         "تم الشراء، لكن الكمية صغيرة جداً لوضع وقف خسارة / جني ربح تلقائي",
     # ---- halal mode
+    'Halal mode removed these from your watchlists: {items}. Pick from the asset list (currencies, metals, energy, major crypto).': 'وضع الحلال حذف هذه من قوائم المراقبة: {items}. اختر من قائمة الأصول (العملات، المعادن، الطاقة، العملات الرقمية الكبرى).',
     'Real market · pick it without OTC': 'سوق حقيقي · اختره بدون OTC',
     'Currencies': 'العملات',
     'Metals': 'المعادن',

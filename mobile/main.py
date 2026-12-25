@@ -76,7 +76,7 @@ HALAL_NOTE = ("Halal mode: only real-market assets (no OTC) — currency pairs, 
               "scholar you trust.")
 R_TEST = "See how this indicator would have done on the last ~12 hours of 1-minute candles."
 APP_NAME = "TRADE FALCONS"
-APP_VERSION = "1.10.0"
+APP_VERSION = "1.10.1"
 WELCOME_KEY = "welcome_v3"     # bump to show the welcome screen again after an update          # keep in step with buildozer.spec
 
 
@@ -1131,7 +1131,7 @@ class SignalsApp(App):
                 it.bind(on_release=lambda *_: choose("AUTO"))
                 lst.add_widget(it)
             pool = pocket.HALAL if self.settings.get("halal") else UNIVERSE
-            items = [u for u in pool if q in u[0].lower() or q in u[1].lower() or q in tr(u[1]).lower()]
+            items = [u for u in pool if pocket.matches(q, u[0], u[1], tr(u[1]))]
             if self.settings.get("halal") and q and not items:
                 lst.add_widget(make("ListItem", title=tr("Not in the halal list"),
                                     subtitle=tr("Halal mode is on (Settings): only real-market currencies, metals, "
@@ -1251,12 +1251,17 @@ class SignalsApp(App):
                 self.settings[k] = val if (val or k == "pocket_payouts") else DEFAULTS[k]
             self.settings["notify"] = choice["notify"]
             self.settings["pocket_sync"] = choice["pocket_sync"]
-            if choice["halal"] and not self.settings.get("halal"):   # switching on: keep the halal assets you had
+            removed = []
+            if choice["halal"]:      # every save in halal mode: keep the halal assets, drop (and name) the rest
                 for key, default in (("pocket_assets", pocket.HALAL_DEFAULT), ("binance_symbols", pocket.HALAL_DEFAULT_BINANCE)):
-                    kept = [x.strip() for x in self.settings[key].split(",") if pocket.is_halal(x)]
+                    items = [x.strip() for x in self.settings[key].split(",") if x.strip()]
+                    kept = list(dict.fromkeys(x.upper() for x in items if pocket.is_halal(x)))   # gc=f → GC=F
+                    removed += [x for x in items if not pocket.is_halal(x)]
                     self.settings[key] = ", ".join(kept) if kept else default
                 if self.r_asset != "AUTO" and not pocket.is_halal(self.r_asset):
                     self.set_robot_asset("AUTO")
+                if not pocket.is_halal(self.c_symbol):
+                    self.c_symbol = self.symbols("pocket")[0]
             self.settings["halal"] = choice["halal"]
             self.apply_theme(choice["theme"], save=False)
             self.store.put("settings", v=self.settings)
@@ -1269,6 +1274,10 @@ class SignalsApp(App):
             self.ui.ids.cards.clear_widgets()
             self._update_stats()
             self.refresh()
+            if self.sm.current == "chart":
+                self.load_chart()
+            if removed:
+                self._halal_removed(removed)
 
         save.bind(on_release=do_save)
         pop.open()
@@ -1764,6 +1773,20 @@ class SignalsApp(App):
     def _env_line(self):
         return (f"[color=@amber][b]{tr('TESTNET · test money')}[/b][/color]" if self.live.testnet
                 else f"[color=@red][b]{tr('LIVE · real money')}[/b][/color]")
+
+    def _halal_removed(self, removed):
+        box = BoxLayout(orientation="vertical", spacing=dp(12), padding=(0, dp(12), 0, 0))
+        box.add_widget(Factory.Txt(text=self.th(tr(
+            "Halal mode removed these from your watchlists: {items}. Pick from the asset list "
+            "(currencies, metals, energy, major crypto).",
+            items=("، " if i18n.RTL else ", ").join(dict.fromkeys(
+                label_of(x) if x in LABELS else x.lstrip("^") for x in removed)))), font_size="14sp"))
+        box.add_widget(Factory.Widget())
+        btn = Factory.PrimaryButton(text=tr("OK"), size_hint_y=None, height=dp(52))
+        box.add_widget(btn)
+        pop = self._popup(tr("HALAL MODE"), box, size=(0.9, 0.42))
+        btn.bind(on_release=lambda *_: pop.dismiss())
+        pop.open()
 
     def _confirm(self, title, body, button, on_ok, amount=None, label=None):
         box = BoxLayout(orientation="vertical", spacing=dp(12), padding=(0, dp(12), 0, 0))
