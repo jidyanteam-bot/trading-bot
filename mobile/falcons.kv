@@ -1135,6 +1135,71 @@ BoxLayout:
                                 on_release: app.live_refresh()
                         Card:
                             H2:
+                                text: tr('Binance auto robot')
+                            Txt:
+                                text: app.th(app.lb_status, app.t)
+                                font_size: '13.5sp'
+                            Txt:
+                                text: app.th(app.lb_positions, app.t)
+                                font_size: '12.5sp'
+                                line_height: 1.35
+                                height: self.texture_size[1] if app.lb_positions else 0
+                            BoxLayout:
+                                orientation: 'vertical'
+                                size_hint_y: None
+                                height: self.minimum_height if not app.lb_running else 0
+                                opacity: 0 if app.lb_running else 1
+                                disabled: app.lb_running
+                                spacing: dp(10)
+                                Segmented:
+                                    Seg:
+                                        text: tr('Standard') + ' (15m)'
+                                        group: 'lbmode'
+                                        state: 'down' if app.lb_mode == 'standard' else 'normal'
+                                        on_release: app.lb_mode = 'standard'
+                                    Seg:
+                                        text: tr('Scalping') + ' (1m)'
+                                        group: 'lbmode'
+                                        state: 'down' if app.lb_mode == 'scalp' else 'normal'
+                                        on_release: app.lb_mode = 'scalp'
+                                BoxLayout:
+                                    size_hint_y: None
+                                    height: self.minimum_height
+                                    spacing: dp(10)
+                                    Field:
+                                        label: tr('MAX POSITIONS')
+                                        value: app.lb_max_pos
+                                        on_value: app.lb_max_pos = self.value
+                                    Field:
+                                        label: tr('DAILY LOSS LIMIT')
+                                        value: app.lb_daily_loss
+                                        on_value: app.lb_daily_loss = self.value
+                                    Field:
+                                        label: tr('TRADES / DAY')
+                                        value: app.lb_trades_day
+                                        on_value: app.lb_trades_day = self.value
+                                Muted:
+                                    text: tr('Trades the coins in Settings > Binance symbols with the order size below. Each buy is protected by a stop loss and take profit on Binance.')
+                                    font_size: '11.5sp'
+                                PrimaryButton:
+                                    text: tr('Start auto-trading')
+                                    tint: app.t['green']
+                                    on_release: app.live_bot_confirm()
+                            BoxLayout:
+                                size_hint_y: None
+                                height: dp(52) if app.lb_running else 0
+                                opacity: 1 if app.lb_running else 0
+                                disabled: not app.lb_running
+                                spacing: dp(10)
+                                SecondaryButton:
+                                    text: tr('Stop')
+                                    on_release: app.live_bot_stop(False)
+                                DangerButton:
+                                    text: tr('Stop and sell positions')
+                                    font_size: '13sp'
+                                    on_release: app.live_bot_stop(True)
+                        Card:
+                            H2:
                                 text: tr('Order size')
                             BoxLayout:
                                 size_hint_y: None

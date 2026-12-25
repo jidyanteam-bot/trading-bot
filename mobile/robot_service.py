@@ -59,9 +59,19 @@ def notify(title, text):
     manager.notify(_next_id[0], b.build())
 
 
-def status(robot):
+def status(robot, live=None):
     i18n.sync(DATA_DIR)
     t = robot.open
+    if live is not None and live.running and not t:
+        env = "Testnet" if live.testnet else "LIVE"
+        title = tr("Binance robot running ({env})", env=env)
+        text = tr("Positions {n} · today {pnl} USDT · trades {t}", n=len(live.positions),
+                  pnl=f"{live.day_pnl:+.2f}", t=live.day_trades)
+        b = _builder(STATUS_CHANNEL, title, text)
+        b.setOngoing(True)
+        b.setOnlyAlertOnce(True)
+        manager.notify(STATUS_ID, b.build())
+        return
     if t:
         title = f"{tr(t.direction)} {tr(lab.METHOD_TITLES.get(t.method, t.method))} · {t.asset} ${t.stake:.2f}"
     elif robot.running:
@@ -87,7 +97,7 @@ def main():
     lock.acquire()
     try:
         runner = Runner(data_dir, notify=notify, status=status)
-        status(runner.robot)
+        status(runner.robot, runner.live)
         runner.loop(exit_when_idle=True)
     finally:
         if lock.isHeld():

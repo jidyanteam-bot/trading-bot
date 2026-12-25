@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 import uuid
 
 import lab
+import live_bot
 from robot import DemoRobot, RobotConfig
 
 STATE_FILE = "robot.json"
@@ -54,25 +55,39 @@ def robot_from_state(state: dict) -> DemoRobot:
 
 def is_active(state: dict) -> bool:
     r = state.get("robot") or {}
-    return bool(r.get("running") or r.get("open"))
+    return bool(r.get("running") or r.get("open") or (state.get("live") or {}).get("running"))
+
+
+def default_client_factory(data_dir: str):
+    """Binance client from the encrypted key saved by the app (None if not connected)."""
+    def make():
+        import binance_live
+        import secure_store
+        creds = secure_store.load(data_dir)
+        if not creds:
+            return None
+        return binance_live.Client(creds["key"], creds["secret"], testnet=bool(creds.get("testnet", True)))
+    return make
 
 
 class Runner:
-    def __init__(self, data_dir: str, notify=None, status=None):
+    def __init__(self, data_dir: str, notify=None, status=None, client_factory=None):
         self.dir = data_dir
         self.notify = notify or (lambda title, msg: None)
-        self.status = status or (lambda robot: None)
+        self.status = status or (lambda robot, live=None: None)
         self.models: dict = {}
         state = read_state(data_dir)
         self.robot = robot_from_state(state)
         self.settings = state.get("settings", {})
         self.log = state.get("log", [])
         self.last_cycle = 0.0
+        self.live = live_bot.LiveBot.from_dict(state.get("live"), client_factory or default_client_factory(data_dir))
 
     # ---------------------------------------------------------------- state
     def save(self) -> None:
         write_state(self.dir, {"robot": self.robot.to_dict(), "settings": self.settings,
-                               "log": self.log[:LOG_LINES], "heartbeat": time.time(), "pid": os.getpid()})
+                               "log": self.log[:LOG_LINES], "heartbeat": time.time(), "pid": os.getpid(),
+                               "live": self.live.to_dict()})
 
     def _log(self, line: str) -> None:
         self.log = [time.strftime("%H:%M:%S") + "  " + line] + self.log[:LOG_LINES - 1]
@@ -115,6 +130,23 @@ class Runner:
         elif cmd == "reset":
             self.robot.reset(float(c.get("balance", 1000.0)))
             self.log = []
+        elif cmd == "live_start":
+            known = live_bot.LiveConfig.__dataclass_fields__
+            cfg = live_bot.LiveConfig(**{k: v for k, v in c.get("cfg", {}).items() if k in known})
+            self.settings = c.get("settings", self.settings)
+            try:
+                self._event(self.live.start(cfg))
+            except Exception as e:  # noqa: BLE001
+                import binance_live
+                self.live.stop(binance_live.explain(e))
+                self._event(f"Binance robot stopped: {binance_live.explain(e)}")
+        elif cmd == "live_stop":
+            self.live.stop("stopped by you")
+            self._log("Binance robot stopped by you" + (" — open positions keep their stop loss / take profit"
+                                                         if self.live.positions else ""))
+            if c.get("close"):
+                for e in self.live.close_all():
+                    self._event(e)
         elif cmd == "settings":
             self.settings = c.get("settings", self.settings)
         else:
@@ -154,6 +186,11 @@ class Runner:
                 self.notify("Demo robot", e)
         return events
 
+    def _event(self, line: str) -> None:
+        self._log(line)
+        if self.settings.get("notify", True):
+            self.notify("Binance robot", line)
+
     def tick(self, now: float | None = None) -> bool:
         """One pass: commands, then a trading cycle when due. Returns True if state changed."""
         now = now or time.time()
@@ -161,9 +198,13 @@ class Runner:
         if self.due(now):
             self.cycle()
             changed = True
+        if self.live.due(now):
+            for e in self.live.cycle(self.settings):
+                self._event(e)
+            changed = True
         if changed:
             self.save()
-            self.status(self.robot)
+            self.status(self.robot, self.live)
         return changed
 
     def loop(self, should_continue=lambda: True, exit_when_idle: bool = False) -> None:
@@ -176,7 +217,7 @@ class Runner:
                 self._log(f"Robot error: {str(e)[:100]}")
                 self.save()
             if exit_when_idle:
-                if self.robot.running or self.robot.open:
+                if self.robot.running or self.robot.open or self.live.active():
                     idle_since = None
                 else:
                     idle_since = idle_since or time.time()

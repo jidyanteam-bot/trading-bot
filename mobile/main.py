@@ -64,7 +64,7 @@ SCREENS = ["signals", "robot", "chart", "history", "account"]
 POCKET_URL = "https://pocketoption.com/en/cabinet/"
 R_TEST = "See how this indicator would have done on the last ~12 hours of 1-minute candles."
 APP_NAME = "TRADE FALCONS"
-APP_VERSION = "1.5.0"
+APP_VERSION = "1.6.0"
 WELCOME_KEY = "welcome_v3"     # bump to show the welcome screen again after an update          # keep in step with buildozer.spec
 
 
@@ -185,6 +185,13 @@ class SignalsApp(App):
     live_has_orders = BooleanProperty(False)
     live_msg = StringProperty("")
     live_amount = StringProperty("10")
+    lb_running = BooleanProperty(False)
+    lb_status = StringProperty("")
+    lb_positions = StringProperty("")
+    lb_mode = StringProperty("standard")
+    lb_max_pos = StringProperty("2")
+    lb_daily_loss = StringProperty("10")
+    lb_trades_day = StringProperty("10")
     live_max = StringProperty("25")
 
     # ================================================================ lifecycle
@@ -228,6 +235,11 @@ class SignalsApp(App):
         live = get("live", {})
         self.live_amount, self.live_max = live.get("amount", "10"), live.get("max", "25")
         self.bind(live_amount=self._save_live, live_max=self._save_live)
+        lbs = get("live_bot", {})
+        self.lb_mode = lbs.get("mode", "standard")
+        self.lb_max_pos, self.lb_daily_loss = lbs.get("max_pos", "2"), lbs.get("daily_loss", "10")
+        self.lb_trades_day = lbs.get("trades_day", "10")
+        self._live_bot_ui()
         Clock.schedule_once(lambda dt: self._live_restore(), 1.0)
         Clock.schedule_interval(lambda dt: self._tick(), 1)
         Clock.schedule_interval(lambda dt: self.load_chart() if self.sm.current == "chart" else None, 20)
@@ -541,7 +553,8 @@ class SignalsApp(App):
             robot_runner.push_command(self.data_dir, "reset", balance=1000.0)
             self._ensure_runner()
         else:                            # no executor running: safe to write directly
-            robot_runner.write_state(self.data_dir, {"robot": None, "log": [], "settings": dict(self.settings)})
+            robot_runner.write_state(self.data_dir, {"robot": None, "log": [], "settings": dict(self.settings),
+                                                     "live": self.state.get("live")})
         self._poll_state(force=True)
         self._history_ui()
 
@@ -581,6 +594,7 @@ class SignalsApp(App):
             self.robot = robot_runner.robot_from_state(self.state)
             self.r_log = "\n".join(tr(x) for x in self.state.get("log", [])[:12])
             self._robot_ui()
+            self._live_bot_ui()
             if self.sm.current == "history":
                 self._history_ui()
         now = time.time()
@@ -1075,11 +1089,81 @@ class SignalsApp(App):
         self._bg(work, done)
 
     def live_disconnect(self):
+        if self.lb_running:
+            self.live_bot_stop(False)
         secure_store.clear(self.data_dir)
         self.live, self.live_connected = None, False
         self.live_balances = self.live_orders = self.live_status = ""
         self.live_msg = tr("Disconnected. The keys were deleted from this phone.")
         self._render()
+
+    # ---------------------------------------------------------------- automatic Binance robot
+    def _live_bot_ui(self):
+        lb = self.state.get("live") or {}
+        cfg = lb.get("cfg") or {}
+        pending = time.time() < getattr(self, "_lb_pending", 0)
+        self.lb_running = bool(lb.get("running")) or pending
+        if lb.get("running"):
+            self._lb_pending = 0
+        env = tr("Testnet") if lb.get("testnet", True) else tr("LIVE")
+        pnl = float(lb.get("day_pnl", 0) or 0)
+        col = "@green" if pnl >= 0 else "@red"
+        if self.lb_running:
+            self.lb_status = ("[color=@green][b]" + tr("Running") + f"[/b][/color] · {env} · " +
+                              tr("{amount} USDT per trade", amount=f"{float(cfg.get('amount', 0) or 0):g}") + "\n" +
+                              tr("Today: [color={col}]{pnl} USDT[/color] · {n} trades", col=col, pnl=f"{pnl:+.2f}",
+                                 n=lb.get("day_trades", 0)))
+        else:
+            why = lb.get("stop_reason")
+            self.lb_status = (tr("Stopped: {reason}", reason=tr(why)) if why else
+                              tr("Buys automatically on fresh BUY signals and sells on SELL signals, on your connected account."))
+        pos = lb.get("positions") or {}
+        self.lb_positions = "\n".join(
+            f"[b]{sym}[/b]  {p['qty']:g} @ {p['entry']:g}  [color=@muted]{p['spent']:.2f} USDT"
+            + ("" if p.get("list_id") is not None else "  · " + tr("no stop loss")) + "[/color]"
+            for sym, p in pos.items())
+
+    def _lb_config(self):
+        syms = [x for x in self.symbols("binance") if not engine.is_yahoo(x)]
+        return {"symbols": syms, "mode": self.lb_mode, "amount": self._num(self.live_amount, 10),
+                "max_order": self._num(self.live_max, 25), "max_positions": int(self._num(self.lb_max_pos, 2)) or 1,
+                "daily_loss": self._num(self.lb_daily_loss, 10), "max_trades_day": int(self._num(self.lb_trades_day, 10)) or 1}
+
+    def live_bot_confirm(self):
+        if not self.live:
+            return
+        cfg = self._lb_config()
+        if not cfg["symbols"]:
+            self.live_msg = "[color=@red]" + tr("Add Binance USDT symbols in Settings first.") + "[/color]"
+            return
+        body = (self._env_line() + "\n\n" + tr(
+            "The robot will place REAL orders automatically, without asking each time:\n"
+            "• coins: {syms}\n• {amount} USDT per trade (max {max}), up to {pos} positions\n"
+            "• stops for the day after a {loss} USDT loss or {trades} trades\n"
+            "• every buy gets a stop loss and take profit on Binance",
+            syms=", ".join(cfg["symbols"]), amount=f"{min(cfg['amount'], cfg['max_order']):g}", max=f"{cfg['max_order']:g}",
+            pos=cfg["max_positions"], loss=f"{cfg['daily_loss']:g}", trades=cfg["max_trades_day"]) +
+            "\n[color=@muted]" + tr("Signals have no guaranteed edge; you can lose money.") + "[/color]")
+
+        def ok(pop, _):
+            pop.dismiss()
+            self.store.put("live_bot", v={"mode": self.lb_mode, "max_pos": self.lb_max_pos,
+                                          "daily_loss": self.lb_daily_loss, "trades_day": self.lb_trades_day})
+            robot_runner.push_command(self.data_dir, "live_start", cfg=cfg, settings=dict(self.settings))
+            self._lb_pending = time.time() + 20
+            self.lb_running = True
+            self.lb_status = tr("Starting the background robot…")
+            self._ensure_runner()
+            if IS_ANDROID and not self.store.exists("battery_asked"):
+                self.store.put("battery_asked", v=True)
+                Clock.schedule_once(lambda dt: self.request_battery_exemption(), 1.5)
+        self._confirm(tr("Start automatic trading?"), body, tr("Start"), ok)
+
+    def live_bot_stop(self, close):
+        self._lb_pending = 0
+        robot_runner.push_command(self.data_dir, "live_stop", close=bool(close))
+        self.lb_status = tr("Stopping…")
+        self._ensure_runner()
 
     # ---------------------------------------------------------------- signal card buttons
     def _card_action_text(self, s, blocked):

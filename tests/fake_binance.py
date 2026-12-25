@@ -13,6 +13,7 @@ class FakeBinance:
         self.key, self.secret, self.withdrawals, self.trading = key, secret, withdrawals, trading
         self.price, self.bal = price, {"USDT": [usdt, 0.0], "BTC": [0.0, 0.0]}
         self.orders, self.lists, self.next_id, self.calls = [], [], 1, []
+        self.trades, self.list_status = [], {}
         fake = self
 
         class H(BaseHTTPRequestHandler):
@@ -79,6 +80,8 @@ class FakeBinance:
                 return 400, {"code": -2010, "msg": "Account has insufficient balance for requested action."}
             self.bal["BTC"][0] -= qty
             self.bal["USDT"][0] += qty * self.price
+            self.trades.append({"isBuyer": False, "quoteQty": f"{qty * self.price:.8f}", "commission": "0", "commissionAsset": "USDT",
+                                "time": int(time.time() * 1000)})
             return 200, self._order("SELL", qty, qty * self.price)
         if path == "/api/v3/orderList/oco":
             qty = float(q["quantity"])
@@ -88,16 +91,56 @@ class FakeBinance:
                 return 400, {"code": -2010, "msg": "Account has insufficient balance for requested action."}
             self.bal["BTC"] = [self.bal["BTC"][0] - qty, self.bal["BTC"][1] + qty]
             self.lists.append(q)
+            lid = len(self.lists)
+            self.list_status[lid] = "EXECUTING"
             for t in ("LIMIT_MAKER", "STOP_LOSS_LIMIT"):
-                self.orders.append({"symbol": "BTCUSDT", "orderId": self._id(), "type": t, "side": "SELL", "origQty": q["quantity"]})
-            return 200, {"orderListId": len(self.lists)}
+                self.orders.append({"symbol": "BTCUSDT", "orderId": self._id(), "type": t, "side": "SELL",
+                                    "origQty": q["quantity"], "orderListId": lid})
+            return 200, {"orderListId": lid}
+        if path == "/api/v3/orderList" and method == "GET":
+            return 200, {"orderListId": int(q["orderListId"]), "listOrderStatus": self.list_status.get(int(q["orderListId"]), "ALL_DONE")}
+        if path == "/api/v3/orderList" and method == "DELETE":
+            lid = int(q["orderListId"])
+            if self.list_status.get(lid) != "EXECUTING":
+                return 400, {"code": -2011, "msg": "Unknown order sent."}
+            self._release(lid)
+            return 200, {"orderListId": lid, "listOrderStatus": "ALL_DONE"}
+        if path == "/api/v3/myTrades":
+            return 200, [t for t in self.trades if t["time"] >= int(q.get("startTime", 0))]
         if path == "/api/v3/openOrders" and method == "GET":
             return 200, list(self.orders)
         if path == "/api/v3/openOrders" and method == "DELETE":
             out, self.orders = self.orders, []
             self.bal["BTC"] = [self.bal["BTC"][0] + self.bal["BTC"][1], 0.0]
+            for lid in self.list_status:
+                self.list_status[lid] = "ALL_DONE"
             return 200, out
         return 404, {"code": -1, "msg": "unknown"}
+
+    def _release(self, lid):
+        qty = float(self.lists[lid - 1]["quantity"])
+        self.orders = [o for o in self.orders if o.get("orderListId") != lid]
+        self.bal["BTC"] = [self.bal["BTC"][0] + qty, self.bal["BTC"][1] - qty]
+        self.list_status[lid] = "ALL_DONE"
+
+    def move_price(self, price):
+        """Market moves: fill any OCO whose target or stop is crossed."""
+        self.price = price
+        for lid, st in list(self.list_status.items()):
+            if st != "EXECUTING":
+                continue
+            q = self.lists[lid - 1]
+            px = float(q["abovePrice"]) if price >= float(q["abovePrice"]) else \
+                float(q["belowPrice"]) if price <= float(q["belowStopPrice"]) else None
+            if px is None:
+                continue
+            qty = float(q["quantity"])
+            self.orders = [o for o in self.orders if o.get("orderListId") != lid]
+            self.bal["BTC"][1] -= qty
+            self.bal["USDT"][0] += qty * px
+            self.trades.append({"isBuyer": False, "quoteQty": f"{qty * px:.8f}", "commission": "0", "commissionAsset": "USDT",
+                                "time": int(time.time() * 1000)})
+            self.list_status[lid] = "ALL_DONE"
 
     def _id(self):
         self.next_id += 1

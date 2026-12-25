@@ -59,8 +59,14 @@ at(12.1, lambda: press("Scalping"))
 at(12.3, lambda: ok("re-tap selected option keeps it selected", find("Scalping").state == "down"))
 at(12.4, lambda: (press("Standard"), press("Binance")))
 at(15, lambda: ok("back to Binance / Standard", app.market == "binance" and app.mode == "standard" and len(app.ui.ids.cards.children) == 4))
-at(15.1, lambda: press(main.theme.ICONS["refresh"]))
-at(15.2, lambda: ok("refresh button starts a scan", app.busy))
+SCANS = [0]
+_work = app._work
+def counted(*a, **k):
+    SCANS[0] += 1
+    return _work(*a, **k)
+app._work = counted
+at(15.1, lambda: (SCANS.__setitem__(0, 0), press(main.theme.ICONS["refresh"])))
+at(16.5, lambda: ok("refresh button starts a scan", SCANS[0] >= 1, f"{SCANS[0]} scan(s)"))
 # ---- card → chart
 def tap_card():
     c = app.ui.ids.cards.children[-1]

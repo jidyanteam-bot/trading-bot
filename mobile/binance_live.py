@@ -181,22 +181,24 @@ class Client:
         for fill in o.get("fills", []):                    # fee paid in the coin itself
             if fill.get("commissionAsset") == r["base"]:
                 qty -= _dec(fill.get("commission", "0"))
+        net = float(qty)
         qty = floor_step(min(float(qty), self.free(r["base"])), r["step"])
         spent = float(o.get("cummulativeQuoteQty", 0) or 0)
         avg = spent / float(o["executedQty"]) if float(o.get("executedQty", 0) or 0) else px
-        res = {"order_id": o.get("orderId"), "qty": float(qty), "avg": avg, "spent": spent, "protected": False}
+        res = {"order_id": o.get("orderId"), "qty": float(qty), "avg": avg, "spent": spent, "protected": False,
+               "list_id": None, "net": net}
         if not r["oco"] or qty < _dec(r["min_qty"]) or float(qty) * stop < r["min_notional"]:
             res["warning"] = "Bought, but the amount is too small for an automatic stop loss / take profit"
             return res
         try:
             stop_p = round_tick(stop, r["tick"])
-            self._req("POST", "/api/v3/orderList/oco", {
+            oco = self._req("POST", "/api/v3/orderList/oco", {
                 "symbol": r["symbol"], "side": "SELL", "quantity": fmt_dec(qty),
                 "aboveType": "LIMIT_MAKER", "abovePrice": fmt_dec(round_tick(target, r["tick"])),
                 "belowType": "STOP_LOSS_LIMIT", "belowStopPrice": fmt_dec(stop_p),
                 "belowPrice": fmt_dec(round_tick(stop * 0.997, r["tick"])), "belowTimeInForce": "GTC",
             }, signed=True)
-            res["protected"] = True
+            res["protected"], res["list_id"] = True, oco.get("orderListId")
         except BinanceError as e:
             res["warning"] = f"Bought, but the stop loss / take profit was not placed: {e.msg}"
         return res
@@ -213,6 +215,41 @@ class Client:
                                                 "quantity": fmt_dec(qty), "newOrderRespType": "FULL"}, signed=True)
         return {"order_id": o.get("orderId"), "qty": float(o.get("executedQty", qty)),
                 "received": float(o.get("cummulativeQuoteQty", 0) or 0)}
+
+    def sell_qty(self, symbol: str, qty: float, list_id=None) -> dict:
+        """Market SELL `qty` (the robot's own position); cancels its protective OCO first."""
+        r = self.rules(symbol)
+        if list_id is not None:
+            try:
+                self.cancel_list(symbol, list_id)
+            except BinanceError as e:
+                if e.code not in (-2011,):            # already filled / cancelled
+                    raise
+        q = floor_step(min(qty, self.free(r["base"])), r["mstep"])
+        if q <= 0:
+            raise BinanceError(-10, f"No {r['base']} balance large enough to sell")
+        o = self._req("POST", "/api/v3/order", {"symbol": r["symbol"], "side": "SELL", "type": "MARKET",
+                                                "quantity": fmt_dec(q), "newOrderRespType": "FULL"}, signed=True)
+        return {"order_id": o.get("orderId"), "qty": float(o.get("executedQty", q)),
+                "received": float(o.get("cummulativeQuoteQty", 0) or 0)}
+
+    def cancel_list(self, symbol: str, list_id) -> dict:
+        return self._req("DELETE", "/api/v3/orderList", {"symbol": engine.binance_symbol(symbol),
+                                                         "orderListId": list_id}, signed=True)
+
+    def list_status(self, list_id) -> str:
+        """'EXECUTING' while the stop / target wait, 'ALL_DONE' once one filled (or cancelled)."""
+        return self._req("GET", "/api/v3/orderList", {"orderListId": list_id}, signed=True).get("listOrderStatus", "")
+
+    def sold_since(self, symbol: str, since_ms: int) -> float:
+        """USDT received from SELL fills of this symbol since a time (minus fees paid in USDT)."""
+        rows = self._req("GET", "/api/v3/myTrades", {"symbol": engine.binance_symbol(symbol),
+                                                     "startTime": int(since_ms)}, signed=True)
+        got = 0.0
+        for t in rows:
+            if not t.get("isBuyer"):
+                got += float(t["quoteQty"]) - (float(t["commission"]) if t.get("commissionAsset") == "USDT" else 0.0)
+        return got
 
     def open_orders(self, symbol: str | None = None) -> list:
         p = {"symbol": engine.binance_symbol(symbol)} if symbol else {}

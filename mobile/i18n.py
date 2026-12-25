@@ -288,6 +288,36 @@ AR = {
         "الوقف والهدف لم يعودا مناسبين للسعر الحالي؛ انتظر إشارة جديدة",
     "Bought, but the amount is too small for an automatic stop loss / take profit":
         "تم الشراء، لكن الكمية صغيرة جداً لوضع وقف خسارة / جني ربح تلقائي",
+    # ---- automatic Binance robot
+    "Binance auto robot": "روبوت Binance التلقائي", "MAX POSITIONS": "أقصى صفقات مفتوحة",
+    "DAILY LOSS LIMIT": "حد الخسارة اليومي", "TRADES / DAY": "صفقات / يوم",
+    "Trades the coins in Settings > Binance symbols with the order size below. Each buy is protected by a stop loss and take profit on Binance.":
+        "يتداول العملات المحددة في الإعدادات > رموز Binance بحجم الأمر أدناه. كل شراء محمي بوقف خسارة وجني ربح على Binance.",
+    "Start auto-trading": "بدء التداول التلقائي", "Stop": "إيقاف", "Stop and sell positions": "إيقاف وبيع الصفقات",
+    "Testnet": "Testnet", "LIVE": "حقيقي", "Running": "يعمل", "{amount} USDT per trade": "{amount} USDT لكل صفقة",
+    "Today: [color={col}]{pnl} USDT[/color] · {n} trades": "اليوم: [color={col}]{pnl} USDT[/color] · الصفقات {n}",
+    "Buys automatically on fresh BUY signals and sells on SELL signals, on your connected account.":
+        "يشتري تلقائياً عند إشارات الشراء الجديدة ويبيع عند إشارات البيع، على حسابك المربوط.",
+    "no stop loss": "بدون وقف خسارة", "take profit": "جني الربح", "stop loss": "وقف الخسارة",
+    "sell signal": "إشارة بيع", "closed by you": "أغلقتها أنت", "Add Binance USDT symbols in Settings first.": "أضف رموز Binance بعملة USDT في الإعدادات أولاً.",
+    "The robot will place REAL orders automatically, without asking each time:\n"
+    "• coins: {syms}\n• {amount} USDT per trade (max {max}), up to {pos} positions\n"
+    "• stops for the day after a {loss} USDT loss or {trades} trades\n"
+    "• every buy gets a stop loss and take profit on Binance":
+        "سيضع الروبوت أوامر حقيقية تلقائياً دون أن يسألك كل مرة:\n"
+        "• العملات: {syms}\n• {amount} USDT لكل صفقة (الحد {max})، حتى {pos} صفقات مفتوحة\n"
+        "• يتوقف لبقية اليوم بعد خسارة {loss} USDT أو {trades} صفقات\n"
+        "• كل شراء يُحمى بوقف خسارة وجني ربح على Binance",
+    "Signals have no guaranteed edge; you can lose money.": "الإشارات بلا أفضلية مضمونة؛ قد تخسر أموالاً.",
+    "Start automatic trading?": "بدء التداول التلقائي؟", "Start": "بدء",
+    "Binance robot": "روبوت Binance", "Binance robot running ({env})": "روبوت Binance يعمل ({env})",
+    "Positions {n} · today {pnl} USDT · trades {t}": "الصفقات {n} · اليوم {pnl} USDT · العمليات {t}",
+    "daily loss limit reached": "بلغ حد الخسارة اليومي", "daily trade limit reached": "بلغ حد الصفقات اليومي",
+    "Binance robot stopped by you": "أوقفتَ روبوت Binance",
+    "Binance robot stopped by you — open positions keep their stop loss / take profit":
+        "أوقفتَ روبوت Binance — الصفقات المفتوحة تحتفظ بوقف الخسارة / جني الربح",
+    "Binance robot stopped: daily trade limit reached": "توقف روبوت Binance: بلغ حد الصفقات اليومي",
+    "Connect your Binance account first": "اربط حساب Binance أولاً",
     # ---- engine / robot messages (exact)
     "Above Ichimoku cloud": "فوق سحابة إيشيموكو", "Below Ichimoku cloud": "تحت سحابة إيشيموكو",
     "Bounce off lower Bollinger": "ارتداد من حد بولينجر السفلي",
@@ -330,6 +360,15 @@ _P = [
     (r"No (\S+) balance large enough to sell", "لا يوجد رصيد كافٍ من {1} للبيع"),
     (r"(\S+) is not trading now", "{1} غير متاح للتداول الآن"),
     (r"Network error: (.+)", "خطأ في الشبكة: {1}"),
+    (r"Binance robot started — Testnet, (\S+) USDT per trade, (\d+) coins", "بدأ روبوت Binance — Testnet، {1} USDT لكل صفقة، {2} عملات"),
+    (r"Binance robot started — LIVE, (\S+) USDT per trade, (\d+) coins", "بدأ روبوت Binance — حقيقي، {1} USDT لكل صفقة، {2} عملات"),
+    (r"Binance robot stopped: daily loss limit reached \((\S+) USDT\)", "توقف روبوت Binance: بلغ حد الخسارة اليومي ({1} USDT)"),
+    (r"Binance robot stopped: (.+)", "توقف روبوت Binance: {1}"),
+    (r"Binance error: (.+)", "خطأ Binance: {1}"),
+    (r"Bought (\S+) (\S+) @ (\S+) for (\S+) USDT( — .+)?", "شراء {1} {2} @ {3} مقابل {4} USDT{5}"),
+    (r"Closed (\S+) \((take profit|stop loss|sell signal|closed by you)\) (\S+) USDT", "إغلاق {1} ({2}) {3} USDT"),
+    (r"Skipped (\S+): (.+)", "تخطّي {1}: {2}"),
+    (r"Could not close (\S+): (.+)", "تعذّر إغلاق {1}: {2}"),
     (r"Bought, but the stop loss / take profit was not placed: (.+)", "تم الشراء، لكن لم يُوضع وقف الخسارة / جني الربح: {1}"),
     (r"only (\d+) trades? — too few to judge", "{1} فقط — عدد قليل للحكم"),
     (r"95% range ([\d.]+)–([\d.]+)% is above break-even ([\d.]+)%", "نطاق الثقة 95%: {1}–{2}% أعلى من التعادل {3}%"),
