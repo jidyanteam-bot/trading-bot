@@ -288,6 +288,23 @@ AR = {
         "الوقف والهدف لم يعودا مناسبين للسعر الحالي؛ انتظر إشارة جديدة",
     "Bought, but the amount is too small for an automatic stop loss / take profit":
         "تم الشراء، لكن الكمية صغيرة جداً لوضع وقف خسارة / جني ربح تلقائي",
+    # ---- Pocket Option rules + one-tap sync
+    'Copy to Pocket Option': 'انسخ إلى Pocket Option',
+    'Tap to open Pocket Option — the trade is copied.': 'اضغط لفتح Pocket Option — الصفقة منسوخة.',
+    'Tap to open Pocket Option.': 'اضغط لفتح Pocket Option.',
+    'Open app': 'فتح التطبيق',
+    "[color=@red]Pocket Option's minimum trade is $1.[/color]": '[color=@red]أقل مبلغ للصفقة في Pocket Option هو 1$.[/color]',
+    "Start a new demo account. Use the same balance as your Pocket Option demo or real account, so the robot's results match what you would see there.": 'ابدأ حساباً تجريبياً جديداً. استخدم نفس رصيد حسابك في Pocket Option (تجريبي أو حقيقي) لتطابق نتائج الروبوت ما ستراه هناك.',
+    'Reset demo balance': 'إعادة ضبط الرصيد التجريبي',
+    'Reset': 'إعادة ضبط',
+    'DEMO BALANCE ($)': 'الرصيد التجريبي ($)',
+    'POCKET PAYOUT PER ASSET (e.g. EURUSD=X:92, BTC/USDT:85)': 'عائد Pocket لكل أصل (مثال EURUSD=X:92, BTC/USDT:85)',
+    'POCKET OPTION ONE-TAP SYNC': 'مزامنة Pocket Option بنقرة واحدة',
+    '3 min': '3 دقائق',
+    '30 min': '30 دقيقة',
+    'Open the Robot tab and tap Copy & open Pocket Option.': 'افتح تبويب الروبوت واضغط «نسخ وفتح Pocket Option».',
+    'Copy & open Pocket Option': 'نسخ وفتح Pocket Option',
+    'Payout': 'العائد',
     # ---- automatic Binance robot
     "Binance auto robot": "روبوت Binance التلقائي", "MAX POSITIONS": "أقصى صفقات مفتوحة",
     "DAILY LOSS LIMIT": "حد الخسارة اليومي", "TRADES / DAY": "صفقات / يوم",

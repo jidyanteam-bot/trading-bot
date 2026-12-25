@@ -13,10 +13,12 @@ class RobotConfig:
     watchlist: list = field(default_factory=lambda: ["BTC/USDT", "ETH/USDT", "SOL/USDT", "EURUSD=X"])
     method: str = "ensemble"
     mode: str = "standard"              # standard | scalp (indicator presets)
-    expiry_min: int = 1                 # 1, 5 or 15
+    expiry_min: int = 1                 # 1, 3, 5, 15 or 30 (Pocket Option expiries)
     stake_mode: str = "fixed"           # fixed | percent  (no martingale, ever)
     amount: float = 2.0                 # $ per trade (fixed) or % of balance (percent)
-    payout: float = 0.85
+    payout: float = 0.85                # default payout
+    payouts: dict = field(default_factory=dict)   # per-asset payout, as shown on Pocket Option
+    min_stake: float = 1.0              # Pocket Option's minimum trade
     take_profit: float = 20.0           # stop the session at +$X (0 = off)
     stop_loss: float = 20.0             # stop the session at -$X (0 = off)
     max_trades: int = 50                # 0 = unlimited
@@ -36,6 +38,7 @@ class Trade:
     result: str | None = None           # WIN / LOSS / DRAW
     exit: float | None = None
     pnl: float = 0.0
+    payout: float = 0.0                 # locked when the trade opens, as on Pocket Option
 
 
 class DemoRobot:
@@ -71,7 +74,11 @@ class DemoRobot:
 
     def stake(self) -> float:
         amt = self.cfg.amount if self.cfg.stake_mode == "fixed" else self.balance * self.cfg.amount / 100
-        return round(max(0.0, min(amt, self.balance)), 2)
+        amt = max(amt, self.cfg.min_stake)               # the platform refuses smaller trades
+        return round(amt, 2) if amt <= self.balance else 0.0
+
+    def payout_for(self, asset: str) -> float:
+        return self.cfg.payouts.get(asset.upper(), self.cfg.payout)
 
     def _limits(self) -> str | None:
         c = self.cfg
@@ -126,7 +133,7 @@ class DemoRobot:
         else:
             won = (exit_ > t.entry) == (t.direction == "CALL")
             t.result = "WIN" if won else "LOSS"
-            t.pnl = round(t.stake * self.cfg.payout if won else -t.stake, 2)
+            t.pnl = round(t.stake * (t.payout or self.cfg.payout) if won else -t.stake, 2)
         self.balance = round(self.balance + t.stake + t.pnl, 2)   # stake was reserved at entry
         self.history.append(t)
         self.open = None
@@ -156,7 +163,8 @@ class DemoRobot:
         stake = self.stake()
         opened = s["bar_close"]
         self.open = Trade(asset, "CALL" if s["side"] == "BUY" else "PUT", s["price"], stake,
-                          opened, opened + self.cfg.expiry_min * 60, self.cfg.method, s["confidence"])
+                          opened, opened + self.cfg.expiry_min * 60, self.cfg.method, s["confidence"],
+                          payout=self.payout_for(asset))
         self.balance = round(self.balance - stake, 2)
         self.session_trades += 1
         self._last_bar[asset] = opened
@@ -168,7 +176,8 @@ class DemoRobot:
         wins = sum(t.result == "WIN" for t in g)
         return {"trades": len(g), "wins": wins, "winrate": round(100 * wins / len(g), 1) if g else 0.0,
                 "pnl": round(sum(t.pnl for t in self.history), 2),
-                "breakeven": round(100 / (1 + self.cfg.payout), 1)}
+                "breakeven": round(100 / (1 + (sum(t.payout or self.cfg.payout for t in g) / len(g) if g
+                                                else self.cfg.payout)), 1)}
 
     def equity_curve(self) -> list:
         out, run = [], 0.0

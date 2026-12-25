@@ -12,6 +12,7 @@ from jnius import autoclass, cast
 
 import i18n
 import lab
+import pocket
 from i18n import tr
 from robot_runner import Runner
 
@@ -25,6 +26,9 @@ NotificationChannel = autoclass("android.app.NotificationChannel")
 Builder = autoclass("android.app.Notification$Builder")
 PowerManager = autoclass("android.os.PowerManager")
 JString = autoclass("java.lang.String")
+Uri = autoclass("android.net.Uri")
+BigTextStyle = autoclass("android.app.Notification$BigTextStyle")
+ClipData = autoclass("android.content.ClipData")
 
 service = PythonService.mService
 ctx = service.getApplicationContext()
@@ -40,6 +44,21 @@ manager.createNotificationChannel(
 _open_app = PendingIntent.getActivity(ctx, 0, Intent(ctx, PythonActivity),
                                       PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)
 _next_id = [100]
+POCKET_CHANNEL = "pocket_sync"
+manager.createNotificationChannel(       # heads-up: the trade has to be copied within seconds
+    NotificationChannel(POCKET_CHANNEL, JString("Pocket Option one-tap sync"), NotificationManager.IMPORTANCE_HIGH))
+_view = Intent(Intent.ACTION_VIEW, Uri.parse(pocket.URL))
+_view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+_open_pocket = PendingIntent.getActivity(ctx, 1, _view, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)
+
+
+def _copy(text):
+    try:
+        cm = cast("android.content.ClipboardManager", ctx.getSystemService(Context.CLIPBOARD_SERVICE))
+        cm.setPrimaryClip(ClipData.newPlainText(JString("signal"), JString(text)))
+        return True
+    except Exception:  # noqa: BLE001 — the notification still shows the full trade
+        return False
 
 
 def _builder(channel, title, text):
@@ -51,8 +70,22 @@ def _builder(channel, title, text):
     return b
 
 
-def notify(title, text):
+def notify(title, text, pocket=None, valid=60):
     i18n.sync(DATA_DIR)                       # follow the language chosen in the app
+    if pocket:                                # one-tap sync: tap opens Pocket Option, trade already copied
+        copied = _copy(pocket)
+        b = _builder(POCKET_CHANNEL, tr(title), pocket)
+        body = pocket + "\n" + tr("Tap to open Pocket Option — the trade is copied." if copied
+                                   else "Tap to open Pocket Option.")
+        b.setStyle(BigTextStyle().bigText(JString(body)))
+        b.setContentIntent(_open_pocket)
+        b.addAction(ICON, JString(tr("Open app")), _open_app)
+        b.setTimeoutAfter(int(valid * 1000))      # a late entry is a different trade: remove it
+        b.setCategory(JString("reminder"))
+        b.setAutoCancel(True)
+        _next_id[0] = 100 + (_next_id[0] - 99) % 50
+        manager.notify(_next_id[0], b.build())
+        return
     b = _builder(TRADES_CHANNEL, tr(title), tr(text))
     b.setAutoCancel(True)
     _next_id[0] = 100 + (_next_id[0] - 99) % 50       # keep at most 50 in the shade

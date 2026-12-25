@@ -15,6 +15,7 @@ import uuid
 
 import lab
 import live_bot
+import pocket
 from robot import DemoRobot, RobotConfig
 
 STATE_FILE = "robot.json"
@@ -73,7 +74,7 @@ def default_client_factory(data_dir: str):
 class Runner:
     def __init__(self, data_dir: str, notify=None, status=None, client_factory=None):
         self.dir = data_dir
-        self.notify = notify or (lambda title, msg: None)
+        self.notify = notify or (lambda title, msg, **kw: None)
         self.status = status or (lambda robot, live=None: None)
         self.models: dict = {}
         state = read_state(data_dir)
@@ -182,7 +183,12 @@ class Runner:
             self._log("Data error — " + errs[0])
         for e in events:
             self._log(e)
-            if self.settings.get("notify", True):
+            if e.startswith("Opened") and r.open and self.settings.get("pocket_sync", True):
+                t = r.open        # one-tap sync: the notification opens Pocket Option with the trade copied
+                self.notify("Copy to Pocket Option", e,
+                            pocket=pocket.signal_text(t.asset, t.direction, r.cfg.expiry_min, t.stake),
+                            valid=max(20, min(60, r.cfg.expiry_min * 30)))
+            elif self.settings.get("notify", True):
                 self.notify("Demo robot", e)
         return events
 

@@ -95,6 +95,7 @@ at(30.7, lambda: ok("stake → % of balance", app.r_stake_mode == "percent"))
 at(30.8, lambda: press("Fixed $"))
 at(30.9, lambda: press("5 min"))
 at(31, lambda: ok("expiry → 5 min", app.r_expiry == 5))
+at(31.05, lambda: (press("30 min"), ok("expiry → 30 min (Pocket)", app.r_expiry == 30)))
 at(31.1, lambda: press("1 min"))
 at(31.2, lambda: (press("Scalping"), ok("robot preset → Scalping", app.r_mode == "scalp"), press("Standard")))
 at(31.4, lambda: press(tr("Trading asset"), "title"))
@@ -122,7 +123,8 @@ at(58.2, lambda: app.go("history"))
 at(58.6, lambda: ok("history shows results", bool(app.h_robot) and bool(app.h_pocket), app.h_robot.split("\n")[0]))
 at(58.7, lambda: press("Reset signal stats"))
 at(58.8, lambda: ok("reset signal stats", app.tracker.stats(0.85)["signals"] == 0))
-at(58.9, lambda: press("Reset demo ($1,000)"))
+at(58.9, lambda: press("Reset demo balance"))
+at(59.2, lambda: press("Reset"))
 at(62, lambda: ok("reset demo", app.robot.balance == 1000 and not app.robot.history, app.robot.balance))
 # ---- app bar + settings
 at(62.1, lambda: (setattr(app, "_th0", app.theme_name), app.go("signals"), app.ui.ids and [w.trigger_action(0) for w in walk(app.ui) if getattr(w, "text", None) in (main.theme.ICONS["dark"], main.theme.ICONS["light"]) and hasattr(w, "trigger_action")][:1]))
@@ -132,7 +134,9 @@ def edit_settings():
     for w in walk(Window.children[0]):
         if getattr(w, "label", None) == "PAYOUT %":
             w.value = "90"
-    press("Off"); press("Dark")
+    [w.trigger_action(0) for w in walk(Window.children[0])
+     if getattr(w, "group", None) == "set_notify" and getattr(w, "text", None) == "Off"][:1]
+    press("Dark")
 at(63.2, edit_settings)
 at(63.4, lambda: press("Save"))
 at(64, lambda: ok("settings save (payout, notifications, theme)", app.settings["payout"] == "90" and app.settings["notify"] is False

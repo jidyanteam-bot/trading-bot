@@ -792,6 +792,11 @@ BoxLayout:
                                     state: 'down' if app.r_expiry == 1 else 'normal'
                                     on_release: app.r_expiry = 1
                                 Seg:
+                                    text: tr('3 min')
+                                    group: 'exp'
+                                    state: 'down' if app.r_expiry == 3 else 'normal'
+                                    on_release: app.r_expiry = 3
+                                Seg:
                                     text: tr('5 min')
                                     group: 'exp'
                                     state: 'down' if app.r_expiry == 5 else 'normal'
@@ -801,6 +806,11 @@ BoxLayout:
                                     group: 'exp'
                                     state: 'down' if app.r_expiry == 15 else 'normal'
                                     on_release: app.r_expiry = 15
+                                Seg:
+                                    text: tr('30 min')
+                                    group: 'exp'
+                                    state: 'down' if app.r_expiry == 30 else 'normal'
+                                    on_release: app.r_expiry = 30
                             Overline:
                                 text: tr('INDICATOR PRESETS')
                             Segmented:
@@ -899,6 +909,12 @@ BoxLayout:
                                 text: app.th(app.r_trade_text, app.t)
                                 halign: 'center'
                                 font_size: '14.5sp'
+                            PrimaryButton:
+                                text: tr('Copy & open Pocket Option')
+                                height: dp(48) if app.r_has_open else 0
+                                opacity: 1 if app.r_has_open else 0
+                                disabled: not app.r_has_open
+                                on_release: app.robot_open_pocket()
                             Divider:
                             DetailRow:
                                 k: tr('Indicator')
@@ -909,6 +925,9 @@ BoxLayout:
                             DetailRow:
                                 k: tr('Stake / expiry')
                                 v: app.r_stake_text
+                            DetailRow:
+                                k: tr('Payout')
+                                v: app.r_payout_text
                             DetailRow:
                                 k: tr('Take profit / stop loss')
                                 v: '+$' + app.r_tp + '  /  -$' + app.r_sl
@@ -1046,8 +1065,8 @@ BoxLayout:
                         height: dp(52)
                         spacing: dp(10)
                         SecondaryButton:
-                            text: tr('Reset demo ($1,000)')
-                            on_release: app.robot_reset()
+                            text: tr('Reset demo balance')
+                            on_release: app.robot_reset_ask()
                         SecondaryButton:
                             text: tr('Reset signal stats')
                             on_release: app.reset_pocket_stats()

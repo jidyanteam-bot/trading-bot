@@ -27,6 +27,7 @@ import engine
 import i18n
 import secure_store
 import lab
+import pocket
 import theme
 import widgets  # registers CandleChart, Ring, Sparkline for KV
 import robot_runner
@@ -48,7 +49,10 @@ DEFAULTS = {
     "session_start": "7",
     "session_end": "21",
     "data_host": "data-api.binance.vision",
+    "pocket_payouts": "",
+    "demo_balance": "1000",
     "notify": True,
+    "pocket_sync": True,
 }
 UNIVERSE = [  # symbol, label, group
     ("BTC/USDT", "Bitcoin", "Crypto"), ("ETH/USDT", "Ethereum", "Crypto"), ("SOL/USDT", "Solana", "Crypto"),
@@ -61,10 +65,10 @@ UNIVERSE = [  # symbol, label, group
 ]
 LABELS = {s: l for s, l, _ in UNIVERSE}
 SCREENS = ["signals", "robot", "chart", "history", "account"]
-POCKET_URL = "https://pocketoption.com/en/cabinet/"
+POCKET_URL = pocket.URL
 R_TEST = "See how this indicator would have done on the last ~12 hours of 1-minute candles."
 APP_NAME = "TRADE FALCONS"
-APP_VERSION = "1.6.0"
+APP_VERSION = "1.7.0"
 WELCOME_KEY = "welcome_v3"     # bump to show the welcome screen again after an update          # keep in step with buildozer.spec
 
 
@@ -159,6 +163,8 @@ class SignalsApp(App):
     r_ring_kind = StringProperty("accent")
     r_trade_text = StringProperty("")
     r_stake_text = StringProperty("")
+    r_payout_text = StringProperty("")
+    r_has_open = BooleanProperty(False)
     r_count_text = StringProperty("")
     r_log = StringProperty("")
     # chart
@@ -508,9 +514,32 @@ class SignalsApp(App):
         self.set_robot_asset(c.asset)
         self.set_robot_method(c.method)
 
+    def _robot_payout_text(self):
+        pays = pocket.parse_payouts(self.settings.get("pocket_payouts", ""))
+        base = float(self.settings.get("payout", 85)) / 100
+        t = self.robot.open if self.robot else None
+        if t:
+            v = t.payout or base
+            self.r_payout_text = f"{v * 100:g}%"
+        elif self.r_asset != "AUTO":
+            self.r_payout_text = f"{pocket.payout_for(self.r_asset, pays, base) * 100:g}%"
+        else:
+            vals = {pocket.payout_for(a, pays, base) for a in self.symbols("pocket")}
+            lo, hi = min(vals) * 100, max(vals) * 100
+            self.r_payout_text = f"{lo:g}%" if lo == hi else f"{lo:g}–{hi:g}%"
+
+    def robot_open_pocket(self):
+        """One tap: copy the robot's open trade and open Pocket Option to place it by hand."""
+        t = self.robot.open
+        if t:
+            self.open_pocket({"symbol": t.asset, "direction": t.direction, "expiry_min": self.robot.cfg.expiry_min,
+                              "stake": t.stake})
+
     def set_robot_asset(self, sym):
         self.r_asset = sym
         self.r_asset_label = tr("Auto — strongest signal") if sym == "AUTO" else f"{label_of(sym)}  ({sym})"
+        if getattr(self, "robot", None) is not None:
+            self._robot_payout_text()
 
     def set_robot_method(self, key):
         self.r_method, self.r_method_title = key, mtitle(key)
@@ -526,6 +555,8 @@ class SignalsApp(App):
                            mode=self.r_mode, expiry_min=int(self.r_expiry), stake_mode=self.r_stake_mode,
                            amount=self._num(self.r_amount, 2.0),
                            payout=float(self.settings["payout"]) / 100,
+                           payouts=pocket.parse_payouts(self.settings.get("pocket_payouts", "")),
+                           min_stake=pocket.MIN_STAKE,
                            take_profit=self._num(self.r_tp, 20), stop_loss=self._num(self.r_sl, 20),
                            max_trades=int(self._num(self.r_max, 50)))
 
@@ -533,6 +564,9 @@ class SignalsApp(App):
         cfg = self._form_config()
         if cfg.amount <= 0:
             self.r_test = tr("[color=@red]Enter an amount above 0.[/color]")
+            return
+        if cfg.stake_mode == "fixed" and cfg.amount < pocket.MIN_STAKE:
+            self.r_test = tr("[color=@red]Pocket Option's minimum trade is $1.[/color]")
             return
         robot_runner.push_command(self.data_dir, "start", cfg=asdict(cfg), settings=dict(self.settings))
         self._start_pending = time.time() + 20
@@ -548,13 +582,28 @@ class SignalsApp(App):
         self.r_trade_text = tr("Stopping…")
         self._ensure_runner()
 
-    def robot_reset(self):
+    def robot_reset_ask(self):
+        body = tr("Start a new demo account. Use the same balance as your Pocket Option demo or real account, "
+                  "so the robot's results match what you would see there.")
+
+        def ok(pop, value):
+            bal = self._num(value, 1000) or 1000
+            self.settings["demo_balance"] = f"{bal:g}"
+            self.store.put("settings", v=self.settings)
+            pop.dismiss()
+            self.robot_reset(bal)
+        self._confirm(tr("Reset demo balance"), body, tr("Reset"), ok, amount=self.settings.get("demo_balance", "1000"),
+                      label=tr("DEMO BALANCE ($)"))
+
+    def robot_reset(self, balance=None):
+        balance = float(balance or self._num(self.settings.get("demo_balance", "1000"), 1000) or 1000)
         if robot_runner.is_active(robot_runner.read_state(self.data_dir)):
-            robot_runner.push_command(self.data_dir, "reset", balance=1000.0)
+            robot_runner.push_command(self.data_dir, "reset", balance=balance)
             self._ensure_runner()
         else:                            # no executor running: safe to write directly
-            robot_runner.write_state(self.data_dir, {"robot": None, "log": [], "settings": dict(self.settings),
-                                                     "live": self.state.get("live")})
+            from robot import DemoRobot
+            robot_runner.write_state(self.data_dir, {"robot": DemoRobot(balance).to_dict(), "log": [],
+                                                     "settings": dict(self.settings), "live": self.state.get("live")})
         self._poll_state(force=True)
         self._history_ui()
 
@@ -575,8 +624,9 @@ class SignalsApp(App):
             except Exception as e:
                 self.r_log = tr("Could not start the background service: {err}\n", err=str(e)[:120]) + self.r_log
         elif not (self._thread and self._thread.is_alive()):
-            def notify(title, msg):
-                Clock.schedule_once(lambda dt: self._notify(title, msg))
+            def notify(title, msg, pocket=None, **_):
+                Clock.schedule_once(lambda dt: self._notify(title, (pocket + "\n" + tr("Open the Robot tab and tap "
+                                                                    "Copy & open Pocket Option.")) if pocket else msg))
             runner = robot_runner.Runner(self.data_dir, notify=notify)
             self._thread = threading.Thread(target=runner.loop, kwargs={"exit_when_idle": True}, daemon=True)
             self._thread.start()
@@ -646,6 +696,8 @@ class SignalsApp(App):
         self.r_stake_text = (f"${c.amount:g}" if c.stake_mode == "fixed" else tr("{amount}% of balance", amount=f"{c.amount:g}")) + \
             tr(" · {n} min", n=c.expiry_min)
         self.r_count_text = f"{r.session_trades}" + (f" / {c.max_trades}" if c.max_trades else "")
+        self.r_has_open = bool(r.open)
+        self._robot_payout_text()
         if r.open:
             t = r.open
             col = "@green" if t.direction == "CALL" else "@red"
@@ -916,10 +968,12 @@ class SignalsApp(App):
                   ("payout", "PAYOUT %"), ("balance", "BALANCE FOR STAKE CALC"),
                   ("risk_pct", "RISK PER TRADE %"), ("fee_pct", "BINANCE FEE % PER SIDE"),
                   ("session_start", "SCALP SESSION START (UTC HOUR)"), ("session_end", "SCALP SESSION END (UTC HOUR)"),
+                  ("pocket_payouts", "POCKET PAYOUT PER ASSET (e.g. EURUSD=X:92, BTC/USDT:85)"),
                   ("data_host", "BINANCE DATA HOST")]
         form = BoxLayout(orientation="vertical", spacing=dp(14), padding=(dp(2), dp(12)), size_hint_y=None)
         form.bind(minimum_height=form.setter("height"))
         choice = {"theme": self.settings.get("theme", "system"), "notify": bool(self.settings.get("notify")),
+                  "pocket_sync": bool(self.settings.get("pocket_sync", True)),
                   "lang": i18n.LANG}
 
         def segment(title, options, key):
@@ -933,10 +987,11 @@ class SignalsApp(App):
         segment("LANGUAGE", [("en", "English"), ("ar", "العربية")], "lang")
         segment("APPEARANCE", [("system", "System"), ("dark", "Dark"), ("light", "Light")], "theme")
         segment("NOTIFICATIONS", [(True, "On"), (False, "Off")], "notify")
+        segment("POCKET OPTION ONE-TAP SYNC", [(True, "On"), (False, "Off")], "pocket_sync")
         inputs = {}
         for key, label in fields:
             f = make('Field', label=tr(label), value=str(self.settings[key]))
-            if key in ("binance_symbols", "pocket_assets"):         # long lists: wrap on two lines
+            if key in ("binance_symbols", "pocket_assets", "pocket_payouts"):   # long lists: wrap on two lines
                 for w in f.children:
                     if hasattr(w, "multiline"):
                         w.multiline, w.height = True, dp(74)
@@ -956,13 +1011,14 @@ class SignalsApp(App):
         def do_save(*_):
             for k, w in inputs.items():
                 val = w.value.strip()
-                if k not in ("binance_symbols", "pocket_assets", "data_host"):
+                if k not in ("binance_symbols", "pocket_assets", "data_host", "pocket_payouts"):
                     try:
                         float(val)
                     except ValueError:
                         val = DEFAULTS[k]
-                self.settings[k] = val or DEFAULTS[k]
+                self.settings[k] = val if (val or k == "pocket_payouts") else DEFAULTS[k]
             self.settings["notify"] = choice["notify"]
+            self.settings["pocket_sync"] = choice["pocket_sync"]
             self.apply_theme(choice["theme"], save=False)
             self.store.put("settings", v=self.settings)
             if robot_runner.is_active(self.state):
@@ -1192,7 +1248,7 @@ class SignalsApp(App):
 
     def open_pocket(self, s):
         """Copy the signal and open Pocket Option, where the user places the trade themselves."""
-        text = f"{s['symbol']}  {s.get('direction')}  {s.get('expiry_min')} min  ${s.get('stake')}"
+        text = pocket.signal_text(s["symbol"], s.get("direction", "CALL"), s.get("expiry_min", 1), s.get("stake", 1))
         try:
             from kivy.core.clipboard import Clipboard
             Clipboard.copy(text)
@@ -1206,12 +1262,12 @@ class SignalsApp(App):
         return (f"[color=@amber][b]{tr('TESTNET · test money')}[/b][/color]" if self.live.testnet
                 else f"[color=@red][b]{tr('LIVE · real money')}[/b][/color]")
 
-    def _confirm(self, title, body, button, on_ok, amount=None):
+    def _confirm(self, title, body, button, on_ok, amount=None, label=None):
         box = BoxLayout(orientation="vertical", spacing=dp(12), padding=(0, dp(12), 0, 0))
         box.add_widget(Factory.Txt(text=self.th(body), font_size="14sp"))
         field = None
         if amount is not None:
-            field = make("Field", label=tr("AMOUNT (USDT)"), value=amount)
+            field = make("Field", label=label or tr("AMOUNT (USDT)"), value=amount)
             box.add_widget(field)
         box.add_widget(Factory.Widget())
         row = BoxLayout(size_hint_y=None, height=dp(52), spacing=dp(10))

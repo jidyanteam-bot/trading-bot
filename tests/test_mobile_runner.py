@@ -29,14 +29,14 @@ def test_commands_trade_and_survive_restart(tmp_path, monkeypatch):
     cfg = RobotConfig(asset="BTC/USDT", amount=10, payout=0.8, stop_loss=0, take_profit=0)
     rr.push_command(d, "start", cfg=asdict(cfg), settings={"notify": True})
 
-    r1 = rr.Runner(d, notify=lambda t, m: notes.append(m))
+    r1 = rr.Runner(d, notify=lambda t, m, **kw: notes.append(m))
     assert r1.tick(now=1000.0)                                   # start + first cycle → trade opened
     st = rr.read_state(d)
     assert rr.is_active(st) and st["robot"]["open"]["direction"] == "CALL"
     assert not list((tmp_path / rr.CMD_DIR).iterdir())           # command consumed
 
     # "app closed / service killed": a brand-new runner continues from the file
-    r2 = rr.Runner(d, notify=lambda t, m: notes.append(m))
+    r2 = rr.Runner(d, notify=lambda t, m, **kw: notes.append(m))
     assert r2.robot.open and r2.robot.balance == 990.0
     r2.cycle()                                                   # past due → graded
     r2.save()
