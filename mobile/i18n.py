@@ -227,12 +227,12 @@ AR = {
     "[color=@muted]Made By[/color]  [b]Eng. Samer Awad[/b]": "[color=@muted]تطوير[/color]  [b]م. سامر عوض[/b]",
     "No indicator — and no AI — predicts the market with certainty. These are statistical signals and they can and do lose.\n\n"
     "[color=@muted]At 85% payout you must win more than 54% of trades just to break even. The app measures every indicator "
-    "on real candles and tells you when an edge is not proven.\n\nThe demo robot uses virtual money only. The app never "
-    "trades on a real account and never asks for API keys.[/color]":
+    "on real candles and tells you when an edge is not proven.\n\nThe demo robot uses virtual money only. Real orders happen "
+    "only on Binance, only after you connect your own API key, and only when you confirm each one.[/color]":
         "لا يوجد مؤشر — ولا ذكاء اصطناعي — يتنبأ بالسوق بيقين. هذه إشارات إحصائية، ويمكن أن تخسر وهي تخسر فعلاً.\n\n"
         "[color=@muted]عند عائد 85% يجب أن تربح أكثر من 54% من الصفقات لتتعادل فقط. يقيس التطبيق كل مؤشر على شموع حقيقية "
-        "ويخبرك عندما لا تكون الأفضلية مثبتة.\n\nيستخدم الروبوت التجريبي أموالاً افتراضية فقط. لا يتداول التطبيق أبداً على "
-        "حساب حقيقي ولا يطلب مفاتيح API.[/color]",
+        "ويخبرك عندما لا تكون الأفضلية مثبتة.\n\nيستخدم الروبوت التجريبي أموالاً افتراضية فقط. الأوامر الحقيقية تتم على Binance "
+        "فقط، وبعد أن تربط مفتاح API الخاص بك، وعندما تؤكد كل أمر بنفسك.[/color]",
     "APPEARANCE": "المظهر", "System": "النظام", "Dark": "داكن", "Light": "فاتح",
     "NOTIFICATIONS": "الإشعارات", "On": "تشغيل", "Off": "إيقاف", "LANGUAGE": "اللغة", "ABOUT": "حول التطبيق",
     "BINANCE SYMBOLS": "رموز Binance", "POCKET ASSETS / ROBOT WATCHLIST": "أصول Pocket / قائمة مراقبة الروبوت",
@@ -241,6 +241,53 @@ AR = {
     "SCALP SESSION START (UTC HOUR)": "بداية جلسة السكالبينج (ساعة UTC)",
     "SCALP SESSION END (UTC HOUR)": "نهاية جلسة السكالبينج (ساعة UTC)",
     "BINANCE DATA HOST": "خادم بيانات Binance",
+    # ---- real account (Binance) / Pocket button
+    "Account": "الحساب", "Binance account": "حساب Binance", "Connect your Binance account": "اربط حسابك في Binance",
+    "1. Binance > Account > API Management > Create API (System generated).\n2. Permissions: Enable Reading and Enable Spot & Margin Trading only. Keep Enable Withdrawals OFF.\n3. Paste both keys below. Start with Testnet (free test money) to try it safely.":
+        "1. في Binance: الحساب > إدارة API > إنشاء API (مُولَّد من النظام).\n2. الصلاحيات: فعّل القراءة وتداول Spot و Margin فقط، واترك السحب مُعطّلاً.\n3. الصق المفتاحين بالأسفل. ابدأ بـ Testnet (أموال تجريبية مجانية) لتجربته بأمان.",
+    "Testnet (test money)": "Testnet (أموال تجريبية)", "Live (real money)": "حقيقي (أموال حقيقية)",
+    "API KEY": "مفتاح API", "SECRET KEY": "المفتاح السري", "Paste your API key": "الصق مفتاح API",
+    "Paste your secret key": "الصق المفتاح السري", "Connect": "ربط", "Connecting…": "جارٍ الربط…",
+    "Your keys are encrypted with the Android Keystore and sent only to Binance. The app refuses keys that can withdraw funds, and every order needs your confirmation.":
+        "مفاتيحك مشفّرة بمخزن مفاتيح Android ولا تُرسل إلا إلى Binance. يرفض التطبيق أي مفتاح يملك صلاحية السحب، وكل أمر يحتاج تأكيدك.",
+    "Refresh": "تحديث", "Order size": "حجم الأمر", "DEFAULT ORDER (USDT)": "الأمر الافتراضي (USDT)",
+    "MAX PER ORDER (USDT)": "الحد الأقصى للأمر (USDT)",
+    "Each buy gets an automatic stop loss and take profit (OCO) at the signal levels.":
+        "كل عملية شراء يُضاف لها تلقائياً وقف خسارة وجني ربح (OCO) عند مستويات الإشارة.",
+    "Open orders": "الأوامر المفتوحة", "Cancel all open orders": "إلغاء كل الأوامر المفتوحة",
+    "Disconnect and delete keys": "فصل الحساب وحذف المفاتيح", "No open orders": "لا توجد أوامر مفتوحة",
+    "No balances": "لا توجد أرصدة", "Connected": "متصل", "locked": "محجوز", "stop": "وقف",
+    "TESTNET · test money": "TESTNET · أموال تجريبية", "LIVE · real money": "حقيقي · أموال حقيقية",
+    "withdrawals disabled": "السحب مُعطّل", "trading enabled": "التداول مُفعّل",
+    "Saved key could not connect: {err}": "تعذّر الربط بالمفتاح المحفوظ: {err}",
+    "Could not store the key securely: {err}": "تعذّر حفظ المفتاح بأمان: {err}",
+    "Open orders cancelled": "أُلغيت الأوامر المفتوحة",
+    "Disconnected. The keys were deleted from this phone.": "تم الفصل وحُذفت المفاتيح من هذا الهاتف.",
+    "Open in Pocket Option ({dir})": "افتح في Pocket Option ({dir})",
+    "Buy {coin} on Binance": "شراء {coin} على Binance", "Sell my {coin}": "بيع ما أملك من {coin}",
+    "Signal copied: {sig}": "نُسخت الإشارة: {sig}", "AMOUNT (USDT)": "المبلغ (USDT)", "Cancel": "إلغاء",
+    "Sending…": "جارٍ الإرسال…", "Confirm real order": "تأكيد أمر حقيقي", "Buy now": "اشترِ الآن", "Sell now": "بِع الآن",
+    "Market BUY {sym} at about {price}.\nAutomatic take profit {target} and stop loss {stop} (OCO).":
+        "شراء {sym} بسعر السوق (حوالي {price}).\nجني ربح تلقائي عند {target} ووقف خسارة عند {stop} (OCO).",
+    "Max per order: {max} USDT": "الحد الأقصى للأمر: {max} USDT",
+    "Market SELL all your free {coin}. Open stop / target orders for {sym} are cancelled first.":
+        "بيع كل رصيدك المتاح من {coin} بسعر السوق. تُلغى أوامر الوقف / الهدف المفتوحة لـ {sym} أولاً.",
+    "Order not placed: {err}": "لم يُنفَّذ الأمر: {err}", "Bought {qty} at {avg} for {spent} USDT.": "تم شراء {qty} بسعر {avg} مقابل {spent} USDT.",
+    "Stop loss and take profit are active.": "وقف الخسارة وجني الربح مُفعّلان.",
+    "Sold {qty} for {got} USDT.": "تم بيع {qty} مقابل {got} USDT.", "OK": "حسناً", "Order result": "نتيجة الأمر",
+    "Enter both the API key and the secret key": "أدخل مفتاح API والمفتاح السري معاً",
+    "This key can WITHDRAW funds. Create a key with withdrawals disabled":
+        "هذا المفتاح يملك صلاحية السحب. أنشئ مفتاحاً مع تعطيل السحب",
+    "Spot trading is not enabled for this key": "تداول Spot غير مُفعّل لهذا المفتاح",
+    "API key format is invalid": "صيغة مفتاح API غير صحيحة",
+    "Invalid API key, IP or permissions for this action": "مفتاح API أو عنوان IP أو الصلاحيات غير صالحة لهذا الإجراء",
+    "Signature rejected: check the secret key": "رُفض التوقيع: تحقق من المفتاح السري",
+    "Order rejected by Binance": "رفضت Binance الأمر", "Order size does not meet Binance rules": "حجم الأمر لا يطابق قواعد Binance",
+    "Binance is not available from this location": "Binance غير متاحة من هذا الموقع",
+    "Stop and target no longer fit the current price; wait for a fresh signal":
+        "الوقف والهدف لم يعودا مناسبين للسعر الحالي؛ انتظر إشارة جديدة",
+    "Bought, but the amount is too small for an automatic stop loss / take profit":
+        "تم الشراء، لكن الكمية صغيرة جداً لوضع وقف خسارة / جني ربح تلقائي",
     # ---- engine / robot messages (exact)
     "Above Ichimoku cloud": "فوق سحابة إيشيموكو", "Below Ichimoku cloud": "تحت سحابة إيشيموكو",
     "Bounce off lower Bollinger": "ارتداد من حد بولينجر السفلي",
@@ -277,6 +324,13 @@ _P = [
     (r"Data too flat \((\d+%) of candles have no range\) — market quiet or closed",
      "البيانات راكدة ({1} من الشموع بلا حركة) — السوق هادئ أو مغلق"),
     (r"P\(up\)=(.+)", "احتمال الصعود={1}"),
+    (r"Amount (\S+) is above your limit of (\S+) per order", "المبلغ {1} أعلى من حدك {2} لكل أمر"),
+    (r"Binance minimum for (\S+) is (\S+) (\S+)", "الحد الأدنى في Binance لـ {1} هو {2} {3}"),
+    (r"Not enough (\S+) for this order", "رصيد {1} لا يكفي لهذا الأمر"),
+    (r"No (\S+) balance large enough to sell", "لا يوجد رصيد كافٍ من {1} للبيع"),
+    (r"(\S+) is not trading now", "{1} غير متاح للتداول الآن"),
+    (r"Network error: (.+)", "خطأ في الشبكة: {1}"),
+    (r"Bought, but the stop loss / take profit was not placed: (.+)", "تم الشراء، لكن لم يُوضع وقف الخسارة / جني الربح: {1}"),
     (r"only (\d+) trades? — too few to judge", "{1} فقط — عدد قليل للحكم"),
     (r"95% range ([\d.]+)–([\d.]+)% is above break-even ([\d.]+)%", "نطاق الثقة 95%: {1}–{2}% أعلى من التعادل {3}%"),
     (r"95% range ([\d.]+)–([\d.]+)% is below break-even ([\d.]+)%", "نطاق الثقة 95%: {1}–{2}% أقل من التعادل {3}%"),
@@ -353,6 +407,20 @@ def _visual_order(chars):
             p = next((k[j] for j in range(i - 1, -1, -1) if k[j] != "N"), "R")
             q = next((k[j] for j in range(i + 1, n) if k[j] != "N"), "R")
             k[i] = "L" if p == q == "L" else "R"
+    stack = []                          # a bracket pair takes the direction of its contents' run
+    for i, c in enumerate(chars):
+        if c is None:
+            continue
+        if c in "([{":
+            stack.append(i)
+        elif c in ")]}" and stack:
+            j = stack.pop()
+            if k[j] == "L" or k[i] == "L":
+                inner = [k[x] for x in range(j + 1, i)]
+                if inner and all(x == "L" for x in inner):
+                    k[i] = k[j] = "L"
+                elif "R" in inner:
+                    k[i] = k[j] = "R"
     order = list(range(n))[::-1]
     out, i = [], 0
     while i < n:

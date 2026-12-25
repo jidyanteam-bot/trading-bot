@@ -1,0 +1,92 @@
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "mobile"))
+sys.path.insert(0, os.path.dirname(__file__))
+
+import binance_live as bl  # noqa: E402
+import secure_store  # noqa: E402
+from fake_binance import FakeBinance  # noqa: E402
+
+
+@pytest.fixture
+def fake():
+    f = FakeBinance()
+    yield f
+    f.stop()
+
+
+def client(f, testnet=False, **kw):
+    return bl.Client(kw.get("key", f.key), kw.get("secret", f.secret), testnet=testnet, base=f.url)
+
+
+def test_connect_checks_signature_and_permissions(fake):
+    p = client(fake).connect()
+    assert p["can_trade"] and not p["withdrawals"] and p["checked"]
+    with pytest.raises(bl.BinanceError) as e:
+        client(fake, secret="wrong").connect()
+    assert e.value.code == -1022 and "secret" in bl.explain(e.value)
+    with pytest.raises(bl.BinanceError) as e:
+        client(fake, key="other").connect()
+    assert e.value.code == -2015
+
+
+def test_key_that_can_withdraw_is_refused():
+    f = FakeBinance(withdrawals=True)
+    try:
+        with pytest.raises(bl.BinanceError) as e:
+            client(f).connect()
+        assert "WITHDRAW" in str(e.value)
+    finally:
+        f.stop()
+
+
+def test_buy_places_protective_oco(fake):
+    c = client(fake)
+    c.connect()
+    r = c.buy_protected("BTC/USDT", 20, stop=49000, target=52000, max_order=50)
+    assert r["protected"] and r["qty"] > 0 and abs(r["spent"] - 20) < 0.1
+    oco = fake.lists[-1]
+    assert oco["side"] == "SELL" and oco["abovePrice"] == "52000" and oco["belowStopPrice"] == "49000"
+    assert float(oco["quantity"]) <= 20 / 50000 * 0.999 + 1e-9          # fee in BTC deducted
+    assert len(c.open_orders("BTC/USDT")) == 2
+
+
+def test_limits_and_rules_are_enforced(fake):
+    c = client(fake)
+    c.connect()
+    with pytest.raises(bl.BinanceError, match="above your limit"):
+        c.buy_protected("BTC/USDT", 30, 49000, 52000, max_order=25)
+    with pytest.raises(bl.BinanceError, match="minimum"):
+        c.buy_protected("BTC/USDT", 3, 49000, 52000, max_order=25)
+    with pytest.raises(bl.BinanceError, match="Not enough"):
+        c.buy_protected("BTC/USDT", 500, 49000, 52000, max_order=1000)
+    with pytest.raises(bl.BinanceError, match="no longer fit"):
+        c.buy_protected("BTC/USDT", 10, 51000, 52000, max_order=25)
+    assert not any(p == "/api/v3/order" for _, p, _ in fake.calls)         # nothing was bought
+
+
+def test_sell_all_cancels_protection_first(fake):
+    c = client(fake)
+    c.connect()
+    c.buy_protected("BTC/USDT", 20, 49000, 52000, max_order=50)
+    r = c.sell_all("BTC/USDT")
+    assert r["qty"] > 0 and fake.bal["BTC"][0] < 1e-5 and not fake.orders
+    with pytest.raises(bl.BinanceError, match="No BTC"):
+        c.sell_all("BTC/USDT")
+
+
+def test_rounding_helpers():
+    assert bl.fmt_dec(bl.floor_step(0.000399, "0.00001")) == "0.00039"
+    assert bl.fmt_dec(bl.round_tick(52000.126, "0.01")) == "52000.13"
+
+
+def test_secure_store_roundtrip(tmp_path):
+    assert secure_store.load(str(tmp_path)) is None
+    secure_store.save(str(tmp_path), {"key": "a", "secret": "b", "testnet": True})
+    assert secure_store.load(str(tmp_path))["secret"] == "b"
+    assert oct(os.stat(tmp_path / secure_store.FILE).st_mode)[-3:] == "600"
+    secure_store.clear(str(tmp_path))
+    assert secure_store.load(str(tmp_path)) is None

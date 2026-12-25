@@ -22,8 +22,10 @@ from kivy.storage.jsonstore import JsonStore
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.floatlayout import FloatLayout
 
+import binance_live
 import engine
 import i18n
+import secure_store
 import lab
 import theme
 import widgets  # registers CandleChart, Ring, Sparkline for KV
@@ -58,10 +60,12 @@ UNIVERSE = [  # symbol, label, group
     ("^GSPC", "S&P 500", "Index"), ("^NDX", "Nasdaq 100", "Index"),
 ]
 LABELS = {s: l for s, l, _ in UNIVERSE}
+SCREENS = ["signals", "robot", "chart", "history", "account"]
+POCKET_URL = "https://pocketoption.com/en/cabinet/"
 R_TEST = "See how this indicator would have done on the last ~12 hours of 1-minute candles."
 APP_NAME = "TRADE FALCONS"
-APP_VERSION = "1.4.1"
-WELCOME_KEY = "welcome_v2"     # bump to show the welcome screen again after an update          # keep in step with buildozer.spec
+APP_VERSION = "1.5.0"
+WELCOME_KEY = "welcome_v3"     # bump to show the welcome screen again after an update          # keep in step with buildozer.spec
 
 
 def app_version():
@@ -88,8 +92,12 @@ class SignalCard(BoxLayout):
     reasons = StringProperty("")
     fg = ListProperty([1, 1, 1, 1])
     soft = ListProperty([1, 1, 1, 0.1])
+    action = StringProperty("")             # trade / open-broker button text ('' = hidden)
 
     def on_touch_up(self, touch):
+        act = self.ids.get("act")
+        if act is not None and self.action and act.collide_point(*touch.pos):
+            return super().on_touch_up(touch)        # the button handles it
         if self.collide_point(*touch.pos) and abs(touch.oy - touch.y) < dp(10):
             App.get_running_app().open_chart(self.symbol)
             return True
@@ -166,6 +174,18 @@ class SignalsApp(App):
     h_pocket = StringProperty("")
     h_trades = StringProperty("")
     h_curve = ListProperty([])
+    # real Binance account
+    live = None
+    live_connected = BooleanProperty(False)
+    live_testnet = BooleanProperty(True)
+    live_busy = BooleanProperty(False)
+    live_status = StringProperty("")
+    live_balances = StringProperty("")
+    live_orders = StringProperty("")
+    live_has_orders = BooleanProperty(False)
+    live_msg = StringProperty("")
+    live_amount = StringProperty("10")
+    live_max = StringProperty("25")
 
     # ================================================================ lifecycle
     def build(self):
@@ -204,6 +224,11 @@ class SignalsApp(App):
         self._update_stats()
         self._robot_ui()
         Clock.schedule_once(lambda dt: self._first_run(), 0.3)
+        self.live = None
+        live = get("live", {})
+        self.live_amount, self.live_max = live.get("amount", "10"), live.get("max", "25")
+        self.bind(live_amount=self._save_live, live_max=self._save_live)
+        Clock.schedule_once(lambda dt: self._live_restore(), 1.0)
         Clock.schedule_interval(lambda dt: self._tick(), 1)
         Clock.schedule_interval(lambda dt: self.load_chart() if self.sm.current == "chart" else None, 20)
         return root
@@ -309,13 +334,14 @@ class SignalsApp(App):
         from kivy.uix.behaviors import ToggleButtonBehavior
         for w in ToggleButtonBehavior.get_widgets("nav"):
             w.state = "down" if getattr(w, "screen", "") == name else "normal"
-        self.sm.transition.direction = ("right" if i18n.RTL else "left") if ["signals", "robot", "chart", "history"].index(name) > \
-            ["signals", "robot", "chart", "history"].index(self.sm.current) else ("left" if i18n.RTL else "right")
+        self.sm.transition.direction = ("right" if i18n.RTL else "left") if SCREENS.index(name) > SCREENS.index(self.sm.current) else ("left" if i18n.RTL else "right")
         self.sm.current = name
         if name == "chart":
             self.load_chart()
         elif name == "history":
             self._history_ui()
+        elif name == "account" and self.live:
+            self.live_refresh()
 
     # ================================================================ SIGNALS
     def set_market(self, m):
@@ -447,6 +473,7 @@ class SignalsApp(App):
                 elif self.tracker.has_open(s["symbol"]):
                     extra += tr("   [color=@muted](running)[/color]")
             c.line1 = meta + "\n" + extra
+            c.action = self._card_action_text(s, blocked)
             why = [tr(w) for w in s["notes"] + s["reasons"][:4]]
             c.reasons = " · ".join(why) if why else tr("No strong setup")
             box.add_widget(c)
@@ -859,8 +886,8 @@ class SignalsApp(App):
             "and they can and do lose.\n\n"
             "[color=@muted]At 85% payout you must win more than 54% of trades just to break even. The app "
             "measures every indicator on real candles and tells you when an edge is not proven.\n\n"
-            "The demo robot uses virtual money only. The app never trades on a real account and never asks "
-            "for API keys.[/color]"))))
+            "The demo robot uses virtual money only. Real orders happen only on Binance, only after you connect "
+            "your own API key, and only when you confirm each one.[/color]"))))
         box.add_widget(Factory.Widget())
         btn = Factory.PrimaryButton(text=tr("I understand"))
         box.add_widget(btn)
@@ -944,6 +971,226 @@ class SignalsApp(App):
                         w.cursor, w.scroll_x = (0, 0), 0
                         w._trigger_update_graphics()
         Clock.schedule_once(show_starts, 0.35)
+
+    # ================================================================ REAL ACCOUNT (Binance)
+    def _save_live(self, *_):
+        self.store.put("live", v={"amount": self.live_amount, "max": self.live_max})
+
+    def _bg(self, work, done):
+        """Run work() in a thread, then done(result_or_exception) on the UI thread."""
+        def run():
+            try:
+                res = work()
+            except Exception as e:  # noqa: BLE001
+                res = e
+            Clock.schedule_once(lambda dt: done(res))
+        threading.Thread(target=run, daemon=True).start()
+
+    def _live_restore(self):
+        creds = secure_store.load(self.data_dir)
+        if creds:
+            self.live_testnet = bool(creds.get("testnet", True))
+            self._live_open(creds["key"], creds["secret"], save=False)
+
+    def live_connect(self, key, secret):
+        if self.live_busy:
+            return
+        self._live_open(key, secret, save=True)
+
+    def _live_open(self, key, secret, save):
+        client = binance_live.Client(key, secret, testnet=self.live_testnet)
+        self.live_busy, self.live_msg = True, ""
+
+        def done(res):
+            self.live_busy = False
+            if isinstance(res, Exception):
+                self.live_msg = "[color=@red]" + tr(binance_live.explain(res)) + "[/color]"
+                if not save:                      # saved key no longer valid: keep it, show why
+                    self.live_msg = tr("Saved key could not connect: {err}", err=tr(binance_live.explain(res)))
+                return
+            if save:
+                try:
+                    secure_store.save(self.data_dir, {"key": key, "secret": secret, "testnet": self.live_testnet})
+                except Exception as e:  # noqa: BLE001
+                    self.live_msg = "[color=@red]" + tr("Could not store the key securely: {err}", err=str(e)[:80]) + "[/color]"
+                    return
+                for i in ("live_key", "live_secret"):
+                    w = self.ui.ids.get(i)
+                    if w is not None:
+                        w.text = ""
+            self.live, self.live_connected = client, True
+            self.live_msg = ""
+            self._live_show(res)
+            self._render()
+            self.live_refresh()
+        self._bg(client.connect, done)
+
+    def _live_show(self, perm):
+        env = tr("TESTNET · test money") if self.live_testnet else tr("LIVE · real money")
+        col = "@amber" if self.live_testnet else "@red"
+        chk = tr("withdrawals disabled") if perm.get("checked") else tr("trading enabled")
+        self.live_status = f"{tr('Connected')} · [color={col}]{env}[/color]"
+        rows = [f"[b]{b['asset']}[/b]  {b['free']:,.8g}" + (f"  [color=@muted]({tr('locked')} {b['locked']:,.8g})[/color]"
+                                                            if b["locked"] else "") for b in perm.get("balances", [])[:12]]
+        self.live_balances = (("\n".join(rows) or tr("No balances")) + f"\n[color=@green]{chk}[/color]")
+
+    def live_refresh(self):
+        c = self.live
+        if not c:
+            return
+
+        def work():
+            acc = c.account()
+            return acc, c.open_orders()
+
+        def done(res):
+            if isinstance(res, Exception):
+                self.live_msg = "[color=@red]" + tr(binance_live.explain(res)) + "[/color]"
+                return
+            acc, orders = res
+            self._live_show({"balances": acc["balances"], "checked": not c.testnet})
+            self.live_has_orders = bool(orders)
+            self.live_orders = "\n".join(
+                f"{o['symbol']}  {tr(o['side'])}  {o['type'].replace('_', ' ').lower()}  {float(o.get('origQty', 0)):g}"
+                + (f" @ {float(o['price']):g}" if float(o.get("price", 0) or 0) else "")
+                + (f"  [color=@muted]{tr('stop')} {float(o['stopPrice']):g}[/color]" if float(o.get("stopPrice", 0) or 0) else "")
+                for o in orders[:20]) or tr("No open orders")
+        self._bg(work, done)
+
+    def live_cancel_orders(self):
+        c = self.live
+        if not c:
+            return
+
+        def work():
+            syms = sorted({o["symbol"] for o in c.open_orders()})
+            for sym in syms:
+                c.cancel_all(sym)
+            return len(syms)
+
+        def done(res):
+            self.live_msg = ("[color=@red]" + tr(binance_live.explain(res)) + "[/color]" if isinstance(res, Exception)
+                             else tr("Open orders cancelled"))
+            self.live_refresh()
+        self._bg(work, done)
+
+    def live_disconnect(self):
+        secure_store.clear(self.data_dir)
+        self.live, self.live_connected = None, False
+        self.live_balances = self.live_orders = self.live_status = ""
+        self.live_msg = tr("Disconnected. The keys were deleted from this phone.")
+        self._render()
+
+    # ---------------------------------------------------------------- signal card buttons
+    def _card_action_text(self, s, blocked):
+        if blocked or s["side"] == "HOLD":
+            return ""
+        if self.market == "pocket":
+            return tr("Open in Pocket Option ({dir})", dir=tr(s.get("direction", "")))
+        if not self.live or engine.is_yahoo(s["symbol"]):
+            return ""
+        coin = engine.binance_symbol(s["symbol"]).replace("USDT", "")
+        return tr("Buy {coin} on Binance", coin=coin) if s["side"] == "BUY" else tr("Sell my {coin}", coin=coin)
+
+    def _result(self, sym):
+        return next((r for r in self.results if r.get("symbol") == sym and "error" not in r), None)
+
+    def card_action(self, sym):
+        s = self._result(sym)
+        if not s:
+            return
+        if self.market == "pocket":
+            self.open_pocket(s)
+        elif self.live and s["side"] == "BUY":
+            self._confirm_buy(s)
+        elif self.live and s["side"] == "SELL":
+            self._confirm_sell(s)
+
+    def open_pocket(self, s):
+        """Copy the signal and open Pocket Option, where the user places the trade themselves."""
+        text = f"{s['symbol']}  {s.get('direction')}  {s.get('expiry_min')} min  ${s.get('stake')}"
+        try:
+            from kivy.core.clipboard import Clipboard
+            Clipboard.copy(text)
+        except Exception:  # noqa: BLE001
+            pass
+        import webbrowser
+        webbrowser.open(POCKET_URL)
+        self.status = tr("Signal copied: {sig}", sig=text)
+
+    def _env_line(self):
+        return (f"[color=@amber][b]{tr('TESTNET · test money')}[/b][/color]" if self.live.testnet
+                else f"[color=@red][b]{tr('LIVE · real money')}[/b][/color]")
+
+    def _confirm(self, title, body, button, on_ok, amount=None):
+        box = BoxLayout(orientation="vertical", spacing=dp(12), padding=(0, dp(12), 0, 0))
+        box.add_widget(Factory.Txt(text=self.th(body), font_size="14sp"))
+        field = None
+        if amount is not None:
+            field = make("Field", label=tr("AMOUNT (USDT)"), value=amount)
+            box.add_widget(field)
+        box.add_widget(Factory.Widget())
+        row = BoxLayout(size_hint_y=None, height=dp(52), spacing=dp(10))
+        cancel = Factory.SecondaryButton(text=tr("Cancel"))
+        ok = Factory.PrimaryButton(text=button)
+        row.add_widget(cancel)
+        row.add_widget(ok)
+        box.add_widget(row)
+        pop = self._popup(title, box, size=(0.92, 0.66))
+        cancel.bind(on_release=lambda *_: pop.dismiss())
+
+        def go(*_):
+            if ok.disabled:
+                return
+            ok.disabled, ok.text = True, tr("Sending…")
+            on_ok(pop, field.value if field else None)
+        ok.bind(on_release=go)
+        pop.open()
+
+    def _confirm_buy(self, s):
+        body = (self._env_line() + "\n\n" +
+                tr("Market BUY {sym} at about {price}.\nAutomatic take profit {target} and stop loss {stop} (OCO).",
+                   sym=s["symbol"], price=fmt(s["price"]), target=fmt(s["target"]), stop=fmt(s["stop"])) +
+                "\n[color=@muted]" + tr("Max per order: {max} USDT", max=self.live_max) + "[/color]")
+
+        def ok(pop, amount):
+            c = self.live
+            usdt, mx = self._num(amount, 0), self._num(self.live_max, 0)
+            self._bg(lambda: c.buy_protected(s["symbol"], usdt, s["stop"], s["target"], mx),
+                     lambda res: self._order_done(pop, res, "buy"))
+        self._confirm(tr("Confirm real order"), body, tr("Buy now"), ok, amount=self.live_amount)
+
+    def _confirm_sell(self, s):
+        coin = engine.binance_symbol(s["symbol"]).replace("USDT", "")
+        body = (self._env_line() + "\n\n" +
+                tr("Market SELL all your free {coin}. Open stop / target orders for {sym} are cancelled first.",
+                   coin=coin, sym=s["symbol"]))
+        self._confirm(tr("Confirm real order"), body, tr("Sell now"),
+                      lambda pop, _: self._bg(lambda: self.live.sell_all(s["symbol"]),
+                                              lambda res: self._order_done(pop, res, "sell")))
+
+    def _order_done(self, pop, res, kind):
+        pop.dismiss()
+        if isinstance(res, Exception):
+            msg = "[color=@red]" + tr("Order not placed: {err}", err=tr(binance_live.explain(res))) + "[/color]"
+        elif kind == "buy":
+            msg = "[color=@green]" + tr("Bought {qty} at {avg} for {spent} USDT.", qty=f"{res['qty']:g}",
+                                        avg=fmt(res["avg"]), spent=f"{res['spent']:.2f}") + "[/color]"
+            msg += "\n" + (tr("Stop loss and take profit are active.") if res["protected"]
+                           else "[color=@amber]" + tr(res.get("warning", "")) + "[/color]")
+        else:
+            msg = "[color=@green]" + tr("Sold {qty} for {got} USDT.", qty=f"{res['qty']:g}",
+                                        got=f"{res['received']:.2f}") + "[/color]"
+        self.live_msg = msg
+        box = BoxLayout(orientation="vertical", spacing=dp(12), padding=(0, dp(12), 0, 0))
+        box.add_widget(Factory.Txt(text=self.th(msg), font_size="14sp"))
+        box.add_widget(Factory.Widget())
+        b = Factory.PrimaryButton(text=tr("OK"))
+        box.add_widget(b)
+        p2 = self._popup(tr("Order result"), box, size=(0.9, 0.45))
+        b.bind(on_release=lambda *_: p2.dismiss())
+        p2.open()
+        self.live_refresh()
 
     # ================================================================ android
     def _ask_notification_permission(self):

@@ -449,6 +449,15 @@
         text: app.th(root.reasons, app.t)
         font_size: '11.5sp'
         color: app.t['faint']
+    PrimaryButton:
+        id: act
+        text: root.action
+        tint: root.fg if root.kind in ('buy', 'sell') else app.t['accent']
+        height: dp(44) if root.action else 0
+        opacity: 1 if root.action else 0
+        disabled: not root.action
+        font_size: '14sp'
+        on_release: app.card_action(root.symbol)
 
 # ============================================================== nav
 <NavItem@ToggleButtonBehavior+BoxLayout>:
@@ -1043,6 +1052,124 @@ BoxLayout:
                             text: tr('Reset signal stats')
                             on_release: app.reset_pocket_stats()
 
+        Screen:
+            name: 'account'
+            ScrollView:
+                do_scroll_x: False
+                bar_width: dp(3)
+                bar_color: app.t['faint']
+                BoxLayout:
+                    orientation: 'vertical'
+                    size_hint_y: None
+                    height: self.minimum_height
+                    padding: dp(16), dp(8), dp(16), dp(20)
+                    spacing: dp(14)
+                    H1:
+                        text: tr('Binance account')
+                    # ------------------------------------------------ not connected
+                    BoxLayout:
+                        orientation: 'vertical'
+                        size_hint_y: None
+                        height: self.minimum_height if not app.live_connected else 0
+                        opacity: 0 if app.live_connected else 1
+                        disabled: app.live_connected
+                        spacing: dp(14)
+                        Card:
+                            H2:
+                                text: tr('Connect your Binance account')
+                            Muted:
+                                text: tr('1. Binance > Account > API Management > Create API (System generated).\n2. Permissions: Enable Reading and Enable Spot & Margin Trading only. Keep Enable Withdrawals OFF.\n3. Paste both keys below. Start with Testnet (free test money) to try it safely.')
+                                font_size: '12.5sp'
+                            Segmented:
+                                Seg:
+                                    text: tr('Testnet (test money)')
+                                    group: 'lenv'
+                                    state: 'down' if app.live_testnet else 'normal'
+                                    on_release: app.live_testnet = True
+                                Seg:
+                                    text: tr('Live (real money)')
+                                    group: 'lenv'
+                                    state: 'down' if not app.live_testnet else 'normal'
+                                    on_release: app.live_testnet = False
+                            Overline:
+                                text: tr('API KEY')
+                            Input:
+                                id: live_key
+                                hint_text: tr('Paste your API key')
+                            Overline:
+                                text: tr('SECRET KEY')
+                            Input:
+                                id: live_secret
+                                password: True
+                                hint_text: tr('Paste your secret key')
+                            PrimaryButton:
+                                text: tr('Connecting…') if app.live_busy else tr('Connect')
+                                disabled: app.live_busy
+                                on_release: app.live_connect(live_key.text, live_secret.text)
+                            Txt:
+                                text: app.th(app.live_msg, app.t)
+                                font_size: '13sp'
+                                height: self.texture_size[1] if app.live_msg else 0
+                        Muted:
+                            text: tr('Your keys are encrypted with the Android Keystore and sent only to Binance. The app refuses keys that can withdraw funds, and every order needs your confirmation.')
+                            font_size: '11.5sp'
+                    # ------------------------------------------------ connected
+                    BoxLayout:
+                        orientation: 'vertical'
+                        size_hint_y: None
+                        height: self.minimum_height if app.live_connected else 0
+                        opacity: 1 if app.live_connected else 0
+                        disabled: not app.live_connected
+                        spacing: dp(14)
+                        Card:
+                            H2:
+                                text: app.th(app.live_status, app.t)
+                                markup: True
+                            Txt:
+                                text: app.th(app.live_balances, app.t)
+                                font_size: '13.5sp'
+                                line_height: 1.35
+                            SecondaryButton:
+                                text: tr('Refresh')
+                                height: dp(44)
+                                on_release: app.live_refresh()
+                        Card:
+                            H2:
+                                text: tr('Order size')
+                            BoxLayout:
+                                size_hint_y: None
+                                height: self.minimum_height
+                                spacing: dp(10)
+                                Field:
+                                    label: tr('DEFAULT ORDER (USDT)')
+                                    value: app.live_amount
+                                    on_value: app.live_amount = self.value
+                                Field:
+                                    label: tr('MAX PER ORDER (USDT)')
+                                    value: app.live_max
+                                    on_value: app.live_max = self.value
+                            Muted:
+                                text: tr('Each buy gets an automatic stop loss and take profit (OCO) at the signal levels.')
+                                font_size: '11.5sp'
+                        Card:
+                            H2:
+                                text: tr('Open orders')
+                            Txt:
+                                text: app.th(app.live_orders, app.t)
+                                font_size: '12.5sp'
+                                line_height: 1.35
+                            SecondaryButton:
+                                text: tr('Cancel all open orders')
+                                height: dp(44)
+                                disabled: not app.live_has_orders
+                                on_release: app.live_cancel_orders()
+                        Txt:
+                            text: app.th(app.live_msg, app.t)
+                            font_size: '13sp'
+                        DangerButton:
+                            text: tr('Disconnect and delete keys')
+                            on_release: app.live_disconnect()
+
     # ---------------------------------------------------------- bottom nav
     BoxLayout:
         size_hint_y: None
@@ -1075,3 +1202,7 @@ BoxLayout:
             icon: I['history']
             label: tr('History')
             screen: 'history'
+        NavItem:
+            icon: I['wallet']
+            label: tr('Account') + (' •' if app.live_connected else '')
+            screen: 'account'
