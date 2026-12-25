@@ -13,6 +13,7 @@ import hashlib
 import http.client
 import hmac
 import json
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -21,6 +22,7 @@ from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 
 import engine
 
+_LOCAL = threading.local()
 LIVE = "https://api.binance.com"
 TESTNET = "https://testnet.binance.vision"
 
@@ -79,31 +81,71 @@ class Client:
         query = urllib.parse.urlencode(params)
         if signed:
             query += "&signature=" + self._sign(query)
-        url = f"{self.base}{path}" + (f"?{query}" if query else "")
-        req = urllib.request.Request(url, method=method, headers={"X-MBX-APIKEY": self.key, "User-Agent": "TradeFalcons"})
+        target = path + (f"?{query}" if query else "")
+        headers = {"X-MBX-APIKEY": self.key, "User-Agent": "TradeFalcons", "Connection": "keep-alive"}
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout, context=engine._CTX) as r:
-                return json.loads(r.read().decode() or "{}")
-        except urllib.error.HTTPError as e:
-            try:
-                body = json.loads(e.read().decode() or "{}")
-            except ValueError:
-                body = {}
-            code, msg = body.get("code", e.code), body.get("msg", str(e))
-            if e.code == 451:
-                raise BinanceError(451, "Binance is not available from this location", 451)
-            if code == -1021 and _retry:                       # clock drift: resync once
+            status, raw = self._send(method, target, headers)
+        except (OSError, http.client.HTTPException) as e:       # timeout, reset, TLS, no internet…
+            reason = getattr(e, "reason", None) or type(e).__name__
+            if method == "POST":                                 # it may have reached Binance: never retry blindly
+                raise BinanceError(-1, "Network error during the order: it may have been placed. "
+                                       "Tap Refresh and check your balances before trying again")
+            raise BinanceError(-1, f"Network error: {reason}")
+        try:
+            body = json.loads(raw.decode() or "{}")
+        except ValueError:                                      # not JSON (captive portal, proxy page…)
+            if status >= 400 and status != 451:
+                raise BinanceError(status, f"HTTP {status}", status)
+            body = None
+        if status == 451:
+            raise BinanceError(451, "Binance is not available from this location", 451)
+        if body is None:
+            raise BinanceError(-1, "Network error: unexpected answer, check your internet connection")
+        if status >= 400:
+            code = body.get("code", status) if isinstance(body, dict) else status
+            msg = body.get("msg", f"HTTP {status}") if isinstance(body, dict) else f"HTTP {status}"
+            if code == -1021 and _retry:                       # phone clock off: resync once
                 self.sync_time()
                 return self._req(method, path, params={k: v for k, v in params.items()
-                                                      if k not in ("timestamp", "recvWindow")},
+                                                      if k not in ("timestamp", "recvWindow", "signature")},
                                  signed=signed, _retry=False)
-            raise BinanceError(code, msg, e.code)
-        except urllib.error.URLError as e:
-            raise BinanceError(-1, f"Network error: {e.reason}")
-        except ValueError:                                      # not JSON (captive portal, proxy page…)
-            raise BinanceError(-1, "Network error: unexpected answer, check your internet connection")
-        except (OSError, http.client.HTTPException) as e:       # timeout, reset, TLS…
-            raise BinanceError(-1, f"Network error: {type(e).__name__}")
+            raise BinanceError(code, msg, status)
+        return body
+
+    def _conn(self, fresh=False):
+        """One kept-alive connection per thread and host: no new TLS handshake for every request."""
+        u = urllib.parse.urlsplit(self.base)
+        pool = _LOCAL.__dict__.setdefault("pool", {})
+        key = (u.scheme, u.netloc, self.timeout)
+        c = pool.get(key)
+        if c is None or fresh:
+            if c is not None:
+                c.close()
+            if u.scheme == "https":
+                engine._CTX = engine._CTX or engine._ssl_context()
+                c = http.client.HTTPSConnection(u.netloc, timeout=self.timeout, context=engine._CTX)
+            else:
+                c = http.client.HTTPConnection(u.netloc, timeout=self.timeout)
+            pool[key] = c
+        return c
+
+    def _send(self, method, target, headers):
+        prefix = urllib.parse.urlsplit(self.base).path.rstrip("/")
+        # an order is never sent twice: POST always gets a fresh connection and no silent retry
+        attempts = (True,) if method == "POST" else (False, True)
+        for i, fresh in enumerate(attempts):
+            c = self._conn(fresh=fresh)
+            try:
+                c.request(method, prefix + target, headers=headers)
+                r = c.getresponse()
+                return r.status, r.read()
+            except (http.client.RemoteDisconnected, BrokenPipeError, ConnectionResetError, http.client.CannotSendRequest):
+                c.close()
+                if i == len(attempts) - 1:                       # a stale kept-alive socket: retry once on a new one
+                    raise
+            except Exception:
+                c.close()
+                raise
 
     def sync_time(self) -> None:
         t0 = time.time() * 1000
@@ -130,16 +172,33 @@ class Client:
         return out
 
     def connect(self) -> dict:
-        """Verify the key: time sync, signature, permissions. Raises BinanceError with a clear message."""
+        """Verify the key (signature, permissions) and load balances + open orders, all requests at once."""
         if not self.key or not self.secret:
             raise BinanceError(-2, "Enter both the API key and the secret key")
-        self.sync_time()
-        p = self.permissions()
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=3) as ex:
+            acc = ex.submit(self.account)
+            rest = None if self.testnet else ex.submit(self._req, "GET", "/sapi/v1/account/apiRestrictions", None, True)
+            orders = ex.submit(self.open_orders)
+            a = acc.result()                       # an invalid key fails here first, with its own message
+            r = rest.result() if rest else {}
+            o = orders.result()
+        p = {"can_trade": a["can_trade"], "withdrawals": bool(r.get("enableWithdrawals")), "checked": rest is not None,
+             "balances": a["balances"], "orders": o}
+        if rest is not None:
+            p["can_trade"] = p["can_trade"] and bool(r.get("enableSpotAndMarginTrading"))
         if p["withdrawals"]:
             raise BinanceError(-3, "This key can WITHDRAW funds. Create a key with withdrawals disabled")
         if not p["can_trade"]:
             raise BinanceError(-4, "Spot trading is not enabled for this key")
         return p
+
+    def snapshot(self) -> dict:
+        """Balances and open orders in one round trip (two requests in parallel)."""
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=2) as ex:
+            acc, orders = ex.submit(self.account), ex.submit(self.open_orders)
+            return {"balances": acc.result()["balances"], "orders": orders.result()}
 
     # ------------------------------------------------------------------ market rules
     def rules(self, symbol: str) -> dict:

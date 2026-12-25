@@ -14,6 +14,7 @@ class FakeBinance:
         self.price, self.bal = price, {"USDT": [usdt, 0.0], "BTC": [0.0, 0.0]}
         self.orders, self.lists, self.next_id, self.calls = [], [], 1, []
         self.trades, self.list_status = [], {}
+        self.delay = 0.0
         fake = self
 
         class H(BaseHTTPRequestHandler):
@@ -41,6 +42,8 @@ class FakeBinance:
     def handle(self, method, path, query, key):
         q = dict(urllib.parse.parse_qsl(query))
         self.calls.append((method, path, q))
+        if self.delay:
+            time.sleep(self.delay)                # simulated network latency
         if path == "/api/v3/time":
             return 200, {"serverTime": int(time.time() * 1000)}
         if path == "/api/v3/exchangeInfo":

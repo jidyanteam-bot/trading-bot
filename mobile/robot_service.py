@@ -70,7 +70,18 @@ def _builder(channel, title, text):
     return b
 
 
-def notify(title, text, pocket=None, valid=60):
+def _view_intent(url):
+    if url not in _views:
+        v = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        v.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        _views[url] = PendingIntent.getActivity(ctx, 1, v, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)
+    return _views[url]
+
+
+_views = {}
+
+
+def notify(title, text, pocket=None, valid=60, url=None):
     i18n.sync(DATA_DIR)                       # follow the language chosen in the app
     if pocket:                                # one-tap sync: tap opens Pocket Option, trade already copied
         copied = _copy(pocket)
@@ -78,7 +89,7 @@ def notify(title, text, pocket=None, valid=60):
         body = pocket + "\n" + tr("Tap to open Pocket Option — the trade is copied." if copied
                                    else "Tap to open Pocket Option.")
         b.setStyle(BigTextStyle().bigText(JString(body)))
-        b.setContentIntent(_open_pocket)
+        b.setContentIntent(_view_intent(url) if url else _open_pocket)
         b.addAction(ICON, JString(tr("Open app")), _open_app)
         b.setTimeoutAfter(int(valid * 1000))      # a late entry is a different trade: remove it
         b.setCategory(JString("reminder"))

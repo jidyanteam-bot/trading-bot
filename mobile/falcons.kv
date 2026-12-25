@@ -1103,176 +1103,269 @@ BoxLayout:
                     padding: dp(16), dp(8), dp(16), dp(20)
                     spacing: dp(14)
                     H1:
-                        text: tr('Binance account')
-                    # ------------------------------------------------ not connected
+                        text: tr('My accounts')
+                    Segmented:
+                        Seg:
+                            text: 'Binance' + (' •' if app.live_connected else '')
+                            group: 'acct'
+                            state: 'down' if app.acct_tab == 'binance' else 'normal'
+                            on_release: app.acct_tab = 'binance'
+                        Seg:
+                            text: 'Pocket Option' + (' •' if app.po_linked else '')
+                            group: 'acct'
+                            state: 'down' if app.acct_tab == 'pocket' else 'normal'
+                            on_release: app.acct_tab = 'pocket'
                     BoxLayout:
                         orientation: 'vertical'
                         size_hint_y: None
-                        height: self.minimum_height if not app.live_connected else 0
-                        opacity: 0 if app.live_connected else 1
-                        disabled: app.live_connected
+                        height: self.minimum_height if app.acct_tab == 'binance' else 0
+                        opacity: 1 if app.acct_tab == 'binance' else 0
+                        disabled: app.acct_tab != 'binance'
                         spacing: dp(14)
-                        Card:
-                            H2:
-                                text: tr('Connect your Binance account')
-                            Muted:
-                                text: tr('1. Binance > Account > API Management > Create API (System generated).\n2. Permissions: Enable Reading and Enable Spot & Margin Trading only. Keep Enable Withdrawals OFF.\n3. Paste both keys below. Start with Testnet (free test money) to try it safely.')
-                                font_size: '12.5sp'
-                            Segmented:
-                                Seg:
-                                    text: tr('Testnet (test money)')
-                                    group: 'lenv'
-                                    state: 'down' if app.live_testnet else 'normal'
-                                    on_release: app.live_testnet = True
-                                Seg:
-                                    text: tr('Live (real money)')
-                                    group: 'lenv'
-                                    state: 'down' if not app.live_testnet else 'normal'
-                                    on_release: app.live_testnet = False
-                            Overline:
-                                text: tr('API KEY')
-                            Input:
-                                id: live_key
-                                hint_text: tr('Paste your API key')
-                            Overline:
-                                text: tr('SECRET KEY')
-                            Input:
-                                id: live_secret
-                                password: True
-                                hint_text: tr('Paste your secret key')
-                            PrimaryButton:
-                                text: tr('Connecting…') if app.live_busy else tr('Connect')
-                                disabled: app.live_busy
-                                on_release: app.live_connect(live_key.text, live_secret.text)
-                            Txt:
-                                text: app.th(app.live_msg, app.t)
-                                font_size: '13sp'
-                                height: self.texture_size[1] if app.live_msg else 0
-                        Muted:
-                            text: tr('Your keys are encrypted with the Android Keystore and sent only to Binance. The app refuses keys that can withdraw funds, and every order needs your confirmation.')
-                            font_size: '11.5sp'
-                    # ------------------------------------------------ connected
-                    BoxLayout:
-                        orientation: 'vertical'
-                        size_hint_y: None
-                        height: self.minimum_height if app.live_connected else 0
-                        opacity: 1 if app.live_connected else 0
-                        disabled: not app.live_connected
-                        spacing: dp(14)
-                        Card:
-                            H2:
-                                text: app.th(app.live_status, app.t)
-                                markup: True
-                            Txt:
-                                text: app.th(app.live_balances, app.t)
-                                font_size: '13.5sp'
-                                line_height: 1.35
-                            SecondaryButton:
-                                text: tr('Refresh')
-                                height: dp(44)
-                                on_release: app.live_refresh()
-                        Card:
-                            H2:
-                                text: tr('Binance auto robot')
-                            Txt:
-                                text: app.th(app.lb_status, app.t)
-                                font_size: '13.5sp'
-                            Txt:
-                                text: app.th(app.lb_positions, app.t)
-                                font_size: '12.5sp'
-                                line_height: 1.35
-                                height: self.texture_size[1] if app.lb_positions else 0
-                            BoxLayout:
-                                orientation: 'vertical'
-                                size_hint_y: None
-                                height: self.minimum_height if not app.lb_running else 0
-                                opacity: 0 if app.lb_running else 1
-                                disabled: app.lb_running
-                                spacing: dp(10)
+                        # ------------------------------------------------ not connected
+                        BoxLayout:
+                            orientation: 'vertical'
+                            size_hint_y: None
+                            height: self.minimum_height if app.acct_tab == 'binance' and not app.live_connected else 0
+                            opacity: 1 if app.acct_tab == 'binance' and not app.live_connected else 0
+                            disabled: app.acct_tab != 'binance' or app.live_connected
+                            spacing: dp(14)
+                            Card:
+                                H2:
+                                    text: tr('Connect your Binance account')
+                                Muted:
+                                    text: tr('1. Binance > Account > API Management > Create API (System generated).\n2. Permissions: Enable Reading and Enable Spot & Margin Trading only. Keep Enable Withdrawals OFF.\n3. Paste both keys below. Start with Testnet (free test money) to try it safely.')
+                                    font_size: '12.5sp'
                                 Segmented:
                                     Seg:
-                                        text: tr('Standard') + ' (15m)'
-                                        group: 'lbmode'
-                                        state: 'down' if app.lb_mode == 'standard' else 'normal'
-                                        on_release: app.lb_mode = 'standard'
+                                        text: tr('Testnet (test money)')
+                                        group: 'lenv'
+                                        state: 'down' if app.live_testnet else 'normal'
+                                        on_release: app.live_testnet = True
                                     Seg:
-                                        text: tr('Scalping') + ' (1m)'
-                                        group: 'lbmode'
-                                        state: 'down' if app.lb_mode == 'scalp' else 'normal'
-                                        on_release: app.lb_mode = 'scalp'
+                                        text: tr('Live (real money)')
+                                        group: 'lenv'
+                                        state: 'down' if not app.live_testnet else 'normal'
+                                        on_release: app.live_testnet = False
+                                Overline:
+                                    text: tr('API KEY')
+                                Input:
+                                    id: live_key
+                                    hint_text: tr('Paste your API key')
+                                Overline:
+                                    text: tr('SECRET KEY')
+                                Input:
+                                    id: live_secret
+                                    password: True
+                                    hint_text: tr('Paste your secret key')
+                                PrimaryButton:
+                                    text: tr('Connecting…') if app.live_busy else tr('Connect')
+                                    disabled: app.live_busy
+                                    on_release: app.live_connect(live_key.text, live_secret.text)
+                                Txt:
+                                    text: app.th(app.live_msg, app.t)
+                                    font_size: '13sp'
+                                    height: self.texture_size[1] if app.live_msg else 0
+                            Muted:
+                                text: tr('Your keys are encrypted with the Android Keystore and sent only to Binance. The app refuses keys that can withdraw funds, and every order needs your confirmation.')
+                                font_size: '11.5sp'
+                        # ------------------------------------------------ connected
+                        BoxLayout:
+                            orientation: 'vertical'
+                            size_hint_y: None
+                            height: self.minimum_height if app.acct_tab == 'binance' and app.live_connected else 0
+                            opacity: 1 if app.acct_tab == 'binance' and app.live_connected else 0
+                            disabled: app.acct_tab != 'binance' or not app.live_connected
+                            spacing: dp(14)
+                            Card:
+                                H2:
+                                    text: app.th(app.live_status, app.t)
+                                    markup: True
+                                Txt:
+                                    text: app.th(app.live_balances, app.t)
+                                    font_size: '13.5sp'
+                                    line_height: 1.35
+                                SecondaryButton:
+                                    text: tr('Refreshing…') if app.live_refreshing else tr('Refresh')
+                                    height: dp(44)
+                                    on_release: app.live_refresh()
+                            Card:
+                                H2:
+                                    text: tr('Binance auto robot')
+                                Txt:
+                                    text: app.th(app.lb_status, app.t)
+                                    font_size: '13.5sp'
+                                Txt:
+                                    text: app.th(app.lb_positions, app.t)
+                                    font_size: '12.5sp'
+                                    line_height: 1.35
+                                    height: self.texture_size[1] if app.lb_positions else 0
+                                BoxLayout:
+                                    orientation: 'vertical'
+                                    size_hint_y: None
+                                    height: self.minimum_height if not app.lb_running else 0
+                                    opacity: 0 if app.lb_running else 1
+                                    disabled: app.lb_running
+                                    spacing: dp(10)
+                                    Segmented:
+                                        Seg:
+                                            text: tr('Standard') + ' (15m)'
+                                            group: 'lbmode'
+                                            state: 'down' if app.lb_mode == 'standard' else 'normal'
+                                            on_release: app.lb_mode = 'standard'
+                                        Seg:
+                                            text: tr('Scalping') + ' (1m)'
+                                            group: 'lbmode'
+                                            state: 'down' if app.lb_mode == 'scalp' else 'normal'
+                                            on_release: app.lb_mode = 'scalp'
+                                    BoxLayout:
+                                        size_hint_y: None
+                                        height: self.minimum_height
+                                        spacing: dp(10)
+                                        Field:
+                                            label: tr('MAX POSITIONS')
+                                            value: app.lb_max_pos
+                                            on_value: app.lb_max_pos = self.value
+                                        Field:
+                                            label: tr('DAILY LOSS LIMIT')
+                                            value: app.lb_daily_loss
+                                            on_value: app.lb_daily_loss = self.value
+                                        Field:
+                                            label: tr('TRADES / DAY')
+                                            value: app.lb_trades_day
+                                            on_value: app.lb_trades_day = self.value
+                                    Muted:
+                                        text: tr('Trades the coins in Settings > Binance symbols with the order size below. Each buy is protected by a stop loss and take profit on Binance.')
+                                        font_size: '11.5sp'
+                                    PrimaryButton:
+                                        text: tr('Start auto-trading')
+                                        tint: app.t['green']
+                                        on_release: app.live_bot_confirm()
+                                BoxLayout:
+                                    size_hint_y: None
+                                    height: dp(52) if app.lb_running else 0
+                                    opacity: 1 if app.lb_running else 0
+                                    disabled: not app.lb_running
+                                    spacing: dp(10)
+                                    SecondaryButton:
+                                        text: tr('Stop')
+                                        on_release: app.live_bot_stop(False)
+                                    DangerButton:
+                                        text: tr('Stop and sell positions')
+                                        font_size: '13sp'
+                                        on_release: app.live_bot_stop(True)
+                            Card:
+                                H2:
+                                    text: tr('Order size')
                                 BoxLayout:
                                     size_hint_y: None
                                     height: self.minimum_height
                                     spacing: dp(10)
                                     Field:
-                                        label: tr('MAX POSITIONS')
-                                        value: app.lb_max_pos
-                                        on_value: app.lb_max_pos = self.value
+                                        label: tr('DEFAULT ORDER (USDT)')
+                                        value: app.live_amount
+                                        on_value: app.live_amount = self.value
                                     Field:
-                                        label: tr('DAILY LOSS LIMIT')
-                                        value: app.lb_daily_loss
-                                        on_value: app.lb_daily_loss = self.value
-                                    Field:
-                                        label: tr('TRADES / DAY')
-                                        value: app.lb_trades_day
-                                        on_value: app.lb_trades_day = self.value
+                                        label: tr('MAX PER ORDER (USDT)')
+                                        value: app.live_max
+                                        on_value: app.live_max = self.value
                                 Muted:
-                                    text: tr('Trades the coins in Settings > Binance symbols with the order size below. Each buy is protected by a stop loss and take profit on Binance.')
+                                    text: tr('Each buy gets an automatic stop loss and take profit (OCO) at the signal levels.')
                                     font_size: '11.5sp'
-                                PrimaryButton:
-                                    text: tr('Start auto-trading')
-                                    tint: app.t['green']
-                                    on_release: app.live_bot_confirm()
-                            BoxLayout:
-                                size_hint_y: None
-                                height: dp(52) if app.lb_running else 0
-                                opacity: 1 if app.lb_running else 0
-                                disabled: not app.lb_running
-                                spacing: dp(10)
+                            Card:
+                                H2:
+                                    text: tr('Open orders')
+                                Txt:
+                                    text: app.th(app.live_orders, app.t)
+                                    font_size: '12.5sp'
+                                    line_height: 1.35
                                 SecondaryButton:
-                                    text: tr('Stop')
-                                    on_release: app.live_bot_stop(False)
-                                DangerButton:
-                                    text: tr('Stop and sell positions')
-                                    font_size: '13sp'
-                                    on_release: app.live_bot_stop(True)
+                                    text: tr('Cancel all open orders')
+                                    height: dp(44)
+                                    disabled: not app.live_has_orders
+                                    on_release: app.live_cancel_orders()
+                            Txt:
+                                text: app.th(app.live_msg, app.t)
+                                font_size: '13sp'
+                            DangerButton:
+                                text: tr('Disconnect and delete keys')
+                                on_release: app.live_disconnect_ask()
+
+                    # ------------------------------------------------ Pocket Option
+                    BoxLayout:
+                        orientation: 'vertical'
+                        size_hint_y: None
+                        height: self.minimum_height if app.acct_tab == 'pocket' else 0
+                        opacity: 1 if app.acct_tab == 'pocket' else 0
+                        disabled: app.acct_tab != 'pocket'
+                        spacing: dp(14)
                         Card:
                             H2:
-                                text: tr('Order size')
+                                text: tr('Pocket Option account') if not app.po_linked else tr('Linked Pocket Option account')
+                            Txt:
+                                text: app.th(app.po_status, app.t)
+                                font_size: '13.5sp'
+                                line_height: 1.35
+                            Overline:
+                                text: tr('ACCOUNT TYPE')
+                            Segmented:
+                                Seg:
+                                    text: tr('Demo')
+                                    group: 'potype'
+                                    state: 'down' if app.po_type == 'demo' else 'normal'
+                                    on_release: app.po_type = 'demo'
+                                Seg:
+                                    text: tr('Real')
+                                    group: 'potype'
+                                    state: 'down' if app.po_type == 'real' else 'normal'
+                                    on_release: app.po_type = 'real'
                             BoxLayout:
                                 size_hint_y: None
                                 height: self.minimum_height
                                 spacing: dp(10)
                                 Field:
-                                    label: tr('DEFAULT ORDER (USDT)')
-                                    value: app.live_amount
-                                    on_value: app.live_amount = self.value
+                                    label: tr('BALANCE ($)')
+                                    value: app.po_balance
+                                    on_value: app.po_balance = self.value
                                 Field:
-                                    label: tr('MAX PER ORDER (USDT)')
-                                    value: app.live_max
-                                    on_value: app.live_max = self.value
-                            Muted:
-                                text: tr('Each buy gets an automatic stop loss and take profit (OCO) at the signal levels.')
-                                font_size: '11.5sp'
+                                    label: tr('AMOUNT PER TRADE ($)')
+                                    value: app.po_amount
+                                    on_value: app.po_amount = self.value
+                            Field:
+                                label: tr('PLATFORM ADDRESS')
+                                value: app.po_host
+                                on_value: app.po_host = self.value
+                            Txt:
+                                text: app.th(app.po_msg, app.t)
+                                font_size: '12.5sp'
+                                height: self.texture_size[1] if app.po_msg else 0
+                            PrimaryButton:
+                                text: tr('Save and link') if not app.po_linked else tr('Save changes')
+                                on_release: app.po_link()
+                            BoxLayout:
+                                size_hint_y: None
+                                height: dp(52) if app.po_linked else 0
+                                opacity: 1 if app.po_linked else 0
+                                disabled: not app.po_linked
+                                spacing: dp(10)
+                                SecondaryButton:
+                                    text: tr('Open Pocket Option')
+                                    on_release: app.po_open()
+                                SecondaryButton:
+                                    text: tr('Match demo robot')
+                                    on_release: app.po_sync_robot()
                         Card:
                             H2:
-                                text: tr('Open orders')
-                            Txt:
-                                text: app.th(app.live_orders, app.t)
+                                text: tr('How the link works')
+                            Muted:
+                                text: tr('Pocket Option has no official API, so no app can sign in, read your balance or trade there for you. The link saves your account details on this phone: the demo robot uses your balance and amount, one-tap sync opens your account type, and every trade you record in History updates the balance here. The app never asks for your Pocket Option password.')
                                 font_size: '12.5sp'
-                                line_height: 1.35
-                            SecondaryButton:
-                                text: tr('Cancel all open orders')
-                                height: dp(44)
-                                disabled: not app.live_has_orders
-                                on_release: app.live_cancel_orders()
-                        Txt:
-                            text: app.th(app.live_msg, app.t)
-                            font_size: '13sp'
                         DangerButton:
-                            text: tr('Disconnect and delete keys')
-                            on_release: app.live_disconnect_ask()
-
+                            text: tr('Unlink Pocket Option')
+                            height: dp(52) if app.po_linked else 0
+                            opacity: 1 if app.po_linked else 0
+                            disabled: not app.po_linked
+                            on_release: app.po_unlink()
     # ---------------------------------------------------------- bottom nav
     BoxLayout:
         size_hint_y: None
@@ -1307,5 +1400,5 @@ BoxLayout:
             screen: 'history'
         NavItem:
             icon: I['wallet']
-            label: tr('Account') + (' •' if app.live_connected else '')
+            label: tr('Account') + (' •' if app.live_connected or app.po_linked else '')
             screen: 'account'

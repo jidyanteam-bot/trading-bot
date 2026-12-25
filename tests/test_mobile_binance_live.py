@@ -112,3 +112,38 @@ def test_unreachable_server_is_a_network_error():
     with pytest.raises(bl.BinanceError) as e:
         c.account()
     assert e.value.code == -1 and "Network error" in bl.explain(e.value)
+
+
+def test_wrong_phone_clock_and_kept_alive_connection():
+    f = FakeBinance(usdt=50)
+    try:
+        c = bl.Client(f.key, f.secret, testnet=False, base=f.url)
+        c.offset_ms = -120_000                    # phone clock 2 minutes behind
+        p = c.connect()                           # resyncs once and succeeds
+        assert p["can_trade"] and p["orders"] == [] and abs(c.offset_ms) < 5000
+        for _ in range(5):                        # repeated refreshes on the kept-alive connection
+            snap = c.snapshot()
+        assert snap["balances"][0]["asset"] == "USDT"
+    finally:
+        f.stop()
+
+
+def test_buy_is_never_sent_twice_on_a_dropped_connection(monkeypatch):
+    f = FakeBinance(usdt=100)
+    try:
+        c = bl.Client(f.key, f.secret, testnet=False, base=f.url)
+        import http.client
+        real = http.client.HTTPConnection.getresponse
+        state = {"n": 0}
+
+        def flaky(self):
+            if self._method == "POST":
+                state["n"] += 1
+                raise http.client.RemoteDisconnected("dropped")
+            return real(self)
+        monkeypatch.setattr(http.client.HTTPConnection, "getresponse", flaky)
+        with pytest.raises(bl.BinanceError) as e:
+            c.buy_protected("BTC/USDT", 10, 49000, 52000, 25)
+        assert e.value.code == -1 and state["n"] == 1 and "may have been placed" in e.value.msg
+    finally:
+        f.stop()

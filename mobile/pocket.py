@@ -7,6 +7,7 @@ from __future__ import annotations
 import re
 
 URL = "https://pocketoption.com/en/cabinet/"
+HOST = "pocketoption.com"
 MIN_STAKE = 1.0                    # Pocket Option's smallest trade amount ($)
 EXPIRIES = (1, 3, 5, 15, 30)       # minutes, as offered on the platform
 
@@ -58,3 +59,15 @@ def signal_text(sym: str, direction: str, expiry_min, stake) -> str:
     except (TypeError, ValueError):
         amount = f"{stake}"
     return f"{name(sym)} · {word} · {expiry_min} min · {amount}"
+
+
+def clean_host(text: str) -> str | None:
+    """'https://pocketoption.com/en/cabinet' → 'pocketoption.com'; None if it is not a web address."""
+    h = re.sub(r"^[a-z]+://", "", (text or "").strip().lower()).split("/")[0].split("?")[0]
+    return h if re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)+", h) else None
+
+
+def cabinet_url(host: str | None = None, account: str = "demo") -> str:
+    """The trading screen of the user's account type (demo or real)."""
+    page = "demo-quick-high-low/" if account == "demo" else "quick-high-low/"
+    return f"https://{host or HOST}/en/cabinet/{page}"

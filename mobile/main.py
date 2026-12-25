@@ -69,7 +69,7 @@ SCREENS = ["signals", "robot", "chart", "history", "account"]
 POCKET_URL = pocket.URL
 R_TEST = "See how this indicator would have done on the last ~12 hours of 1-minute candles."
 APP_NAME = "TRADE FALCONS"
-APP_VERSION = "1.8.1"
+APP_VERSION = "1.9.0"
 WELCOME_KEY = "welcome_v3"     # bump to show the welcome screen again after an update          # keep in step with buildozer.spec
 
 
@@ -212,7 +212,15 @@ class SignalsApp(App):
     live_has_orders = BooleanProperty(False)
     live_msg = StringProperty("")
     live_amount = StringProperty("10")
-    _live_refreshing = False
+    live_refreshing = BooleanProperty(False)
+    acct_tab = StringProperty("binance")
+    po_linked = BooleanProperty(False)
+    po_type = StringProperty("demo")
+    po_balance = StringProperty("1000")
+    po_amount = StringProperty("2")
+    po_host = StringProperty(pocket.HOST)
+    po_status = StringProperty("")
+    po_msg = StringProperty("")
     _live_cancelling = False
     lb_running = BooleanProperty(False)
     lb_status = StringProperty("")
@@ -236,6 +244,7 @@ class SignalsApp(App):
         self._apply_lang(self.settings.get("lang") or i18n.system_lang())
         self.tracker = engine.PocketTracker.from_dict(get("pocket", {}))
         self.manual = list(get("manual", []))
+        self._po_load(get("pocket_account", {}))
         self.data_dir = self.user_data_dir
         state_path = os.path.join(self.data_dir, robot_runner.STATE_FILE)
         if not os.path.exists(state_path) and self.store.exists("robot"):       # migrate 1.1.0 state
@@ -934,7 +943,9 @@ class SignalsApp(App):
 
     def manual_undo(self):
         if self.manual:
-            self.manual.pop()
+            m = self.manual.pop()
+            if m.get("po"):
+                self._po_apply_trade(-m["pnl"])
             self._save_manual()
 
     def manual_record(self):
@@ -1005,6 +1016,8 @@ class SignalsApp(App):
             name = t.asset if t else (asset.value.strip() or "?")
             self.manual.append(journal.entry(name, choice["dir"], amount, payout, choice["result"],
                                              robot_ref=journal.ref(t) if t else None))
+            self.manual[-1]["po"] = self.po_linked          # counted in the linked balance
+            self._po_apply_trade(self.manual[-1]["pnl"])
             self._save_manual()
             pop.dismiss()
             self.status = tr("Trade recorded")
@@ -1249,8 +1262,8 @@ class SignalsApp(App):
             self.live, self.live_connected = client, True
             self.live_msg = ""
             self._live_show(res)
+            self._live_orders_show(res.get("orders", []))
             self._render()
-            self.live_refresh()
         self._bg(client.connect, done)
 
     def _live_show(self, perm):
@@ -1264,31 +1277,32 @@ class SignalsApp(App):
 
     def live_refresh(self):
         c = self.live
-        if not c or self._live_refreshing:
+        if not c or self.live_refreshing:
             return
-        self._live_refreshing = True
+        self.live_refreshing = True
 
         def work():
-            acc = c.account()
-            return acc, c.open_orders()
+            return c.snapshot()
 
         def done(res):
-            self._live_refreshing = False
+            self.live_refreshing = False
             if c is not self.live:               # disconnected meanwhile
                 return
             if isinstance(res, Exception):
                 self.live_msg = "[color=@red]" + tr(binance_live.explain(res)) + "[/color]"
                 return
             self.live_msg = "" if self.live_msg.startswith("[color=@amber]") else self.live_msg
-            acc, orders = res
-            self._live_show({"balances": acc["balances"], "checked": not c.testnet})
-            self.live_has_orders = bool(orders)
-            self.live_orders = "\n".join(
+            self._live_show({"balances": res["balances"], "checked": not c.testnet})
+            self._live_orders_show(res["orders"])
+        self._bg(work, done)
+
+    def _live_orders_show(self, orders):
+        self.live_has_orders = bool(orders)
+        self.live_orders = "\n".join(
                 f"{o['symbol']}  {tr(o['side'])}  {o['type'].replace('_', ' ').lower()}  {float(o.get('origQty', 0)):g}"
                 + (f" @ {float(o['price']):g}" if float(o.get("price", 0) or 0) else "")
                 + (f"  [color=@muted]{tr('stop')} {float(o['stopPrice']):g}[/color]" if float(o.get("stopPrice", 0) or 0) else "")
                 for o in orders[:20]) or tr("No open orders")
-        self._bg(work, done)
 
     def live_cancel_orders(self):
         c = self.live
@@ -1328,6 +1342,100 @@ class SignalsApp(App):
         self.live_balances = self.live_orders = self.live_status = ""
         self.live_msg = tr("Disconnected. The keys were deleted from this phone.")
         self._render()
+
+    # ---------------------------------------------------------------- Pocket Option account (no API: saved details)
+    def _po_load(self, d):
+        self.po_linked = bool(d.get("linked"))
+        self.po_type = d.get("type", "demo")
+        self.po_balance = f"{float(d.get('balance', 1000)):g}"
+        self.po_amount = f"{float(d.get('amount', 2)):g}"
+        self.po_host = d.get("host", pocket.HOST)
+        self._po_status()
+
+    def _po_status(self):
+        if not self.po_linked:
+            self.po_status = tr("Enter your Pocket Option account details to link them with the robot and your statistics.")
+            return
+        kind = tr("Demo account") if self.po_type == "demo" else "[color=@red]" + tr("Real account") + "[/color]"
+        bal = self._num(self.po_balance, 0)
+        self.po_status = (f"[color=@green][b]{tr('Linked')}[/b][/color] · {kind} · {self.po_host}\n" +
+                          tr("Balance [b]${bal}[/b] · {amount} per trade", bal=f"{bal:,.2f}",
+                             amount=f"${self._num(self.po_amount, 0):g}"))
+
+    def _po_values(self):
+        bal, amount, host = parse_num(self.po_balance), parse_num(self.po_amount), pocket.clean_host(self.po_host)
+        if bal is None or bal < 0:
+            return tr("Enter your balance in dollars (0 or more).")
+        if amount is None or amount < pocket.MIN_STAKE:
+            return tr("[color=@red]Pocket Option's minimum trade is $1.[/color]")
+        if amount > bal > 0:
+            return tr("The amount per trade is above your balance.")
+        if not host:
+            return tr("Enter the platform address, for example pocketoption.com")
+        return {"linked": True, "type": self.po_type, "balance": round(bal, 2), "amount": round(amount, 2), "host": host}
+
+    def po_link(self):
+        v = self._po_values()
+        if isinstance(v, str):
+            self.po_msg = v if v.startswith("[color") else "[color=@red]" + v + "[/color]"
+            return
+        first = not self.po_linked
+        self.store.put("pocket_account", v=v)
+        self.settings["pocket_url"] = pocket.cabinet_url(v["host"], v["type"])
+        self.store.put("settings", v=self.settings)
+        if robot_runner.is_active(self.state):
+            robot_runner.push_command(self.data_dir, "settings", settings=dict(self.settings))
+        self._po_load(v)
+        self.r_amount = f"{v['amount']:g}"
+        self.po_msg = "[color=@green]" + (tr("Linked. The demo robot now uses ${amount} per trade.", amount=f"{v['amount']:g}")
+                                          if first else tr("Saved.")) + "[/color]"
+        self._render()
+
+    def po_unlink(self):
+        def ok(pop, _):
+            pop.dismiss()
+            self.store.delete("pocket_account") if self.store.exists("pocket_account") else None
+            self.settings.pop("pocket_url", None)
+            self.store.put("settings", v=self.settings)
+            self._po_load({})
+            self.po_msg = tr("Unlinked. Nothing was changed on Pocket Option.")
+        self._confirm(tr("Unlink Pocket Option?"), tr("Your saved Pocket Option details are removed from this phone. "
+                                                      "Your recorded trades stay in History."), tr("Unlink"), ok)
+
+    def po_open(self):
+        import webbrowser
+        webbrowser.open(self.settings.get("pocket_url") or POCKET_URL)
+
+    def po_sync_robot(self):
+        """Start a fresh demo robot account with the linked balance and amount, so its results compare 1:1."""
+        v = self._po_values()
+        if isinstance(v, str):
+            self.po_msg = v if v.startswith("[color") else "[color=@red]" + v + "[/color]"
+            return
+        if self.robot.running or self.robot.open:
+            self.po_msg = "[color=@red]" + tr("Stop the demo robot first (Robot tab).") + "[/color]"
+            return
+
+        def ok(pop, _):
+            pop.dismiss()
+            self.r_amount, self.r_stake_mode = f"{v['amount']:g}", "fixed"
+            self.settings["demo_balance"] = f"{v['balance']:g}"
+            self.store.put("settings", v=self.settings)
+            self.robot_reset(v["balance"] or 1000)
+            self.po_msg = "[color=@green]" + tr("Demo robot reset to ${bal} with ${amount} per trade.",
+                                                bal=f"{v['balance']:,.2f}", amount=f"{v['amount']:g}") + "[/color]"
+        self._confirm(tr("Match demo robot"), tr("The demo robot starts again with ${bal} and ${amount} per trade, like your "
+                                                 "Pocket Option account. Its past trades are cleared.",
+                                                 bal=f"{v['balance']:,.2f}", amount=f"{v['amount']:g}"), tr("Reset"), ok)
+
+    def _po_apply_trade(self, pnl):
+        """A trade recorded in History changes the linked balance, like it did on the platform."""
+        if not self.po_linked:
+            return
+        d = self.store.get("pocket_account")["v"]
+        d["balance"] = round(max(0.0, float(d.get("balance", 0)) + pnl), 2)
+        self.store.put("pocket_account", v=d)
+        self._po_load(d)
 
     # ---------------------------------------------------------------- automatic Binance robot
     def _live_bot_ui(self):
@@ -1440,7 +1548,7 @@ class SignalsApp(App):
         except Exception:  # noqa: BLE001
             pass
         import webbrowser
-        webbrowser.open(POCKET_URL)
+        webbrowser.open(self.settings.get("pocket_url") or POCKET_URL)
         self.status = tr("Signal copied: {sig}", sig=text)
 
     def _env_line(self):

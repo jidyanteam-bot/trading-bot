@@ -28,7 +28,7 @@ import i18n, main
 OUT = tempfile.mkdtemp(prefix="crawl_") + "/"
 app = main.SignalsApp()
 R, PRESSED = [], []
-SKIP = {"Disconnect and delete keys", "Reset demo balance", "Delete last", "Stop and sell positions"}  # checked on their own
+SKIP = {"Unlink Pocket Option", "Disconnect and delete keys", "Reset demo balance", "Delete last", "Stop and sell positions"}  # checked on their own
 BAD = ["", "abc", "-5", "0", "1e309", "١٠٫٥", "10,5", "9" * 40, "   ", "%$#", "0.0000001"]
 
 
@@ -179,6 +179,7 @@ def driver():
        not ERRORS, ERRORS[:2])
     # ---------------- account: refresh / cancel repeated taps, network down, offline restore, disconnect
     app.go("account")
+    app.acct_tab = "binance"
     yield 0.5
     for _ in range(5):
         app.live_refresh()

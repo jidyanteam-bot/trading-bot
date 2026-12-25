@@ -187,7 +187,8 @@ class Runner:
                 t = r.open        # one-tap sync: the notification opens Pocket Option with the trade copied
                 self.notify("Copy to Pocket Option", e,
                             pocket=pocket.signal_text(t.asset, t.direction, r.cfg.expiry_min, t.stake),
-                            valid=max(20, min(60, r.cfg.expiry_min * 30)))
+                            valid=max(20, min(60, r.cfg.expiry_min * 30)),
+                            url=self.settings.get("pocket_url") or pocket.URL)
             elif self.settings.get("notify", True):
                 self.notify("Demo robot", e)
         return events
