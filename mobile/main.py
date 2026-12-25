@@ -26,6 +26,7 @@ import binance_live
 import engine
 import i18n
 import secure_store
+import journal
 import lab
 import pocket
 import theme
@@ -68,7 +69,7 @@ SCREENS = ["signals", "robot", "chart", "history", "account"]
 POCKET_URL = pocket.URL
 R_TEST = "See how this indicator would have done on the last ~12 hours of 1-minute candles."
 APP_NAME = "TRADE FALCONS"
-APP_VERSION = "1.7.0"
+APP_VERSION = "1.8.0"
 WELCOME_KEY = "welcome_v3"     # bump to show the welcome screen again after an update          # keep in step with buildozer.spec
 
 
@@ -179,6 +180,7 @@ class SignalsApp(App):
     h_robot = StringProperty("")
     h_pocket = StringProperty("")
     h_trades = StringProperty("")
+    h_compare = StringProperty("")
     h_curve = ListProperty([])
     # real Binance account
     live = None
@@ -212,6 +214,7 @@ class SignalsApp(App):
         self.apply_theme(self.settings.get("theme", "system"), save=False)
         self._apply_lang(self.settings.get("lang") or i18n.system_lang())
         self.tracker = engine.PocketTracker.from_dict(get("pocket", {}))
+        self.manual = list(get("manual", []))
         self.data_dir = self.user_data_dir
         state_path = os.path.join(self.data_dir, robot_runner.STATE_FILE)
         if not os.path.exists(state_path) and self.store.exists("robot"):       # migrate 1.1.0 state
@@ -861,6 +864,133 @@ class SignalsApp(App):
                         f"{label_of(t.asset):10}  [color={col}]{tr(t.result)} {t.pnl:+.2f}[/color]  "
                         f"{mtitle(t.method)}")
         self.h_trades = "\n".join(rows) or "—"
+        self._compare_ui()
+
+    # ---------------------------------------------------------------- robot vs my manual trades
+    def _compare_ui(self):
+        c = journal.compare(self.robot.history, self.manual)
+        rb, me = c["robot"], c["me"]
+        if not self.manual:
+            self.h_compare = tr("Record the trades you place yourself on Pocket Option (copied from the robot or your own) "
+                                "to compare them with the robot.")
+            return
+
+        def pc(v):
+            return f"[color={'@green' if v >= 0 else '@red'}]{v:+.1f}%[/color]"
+
+        def money(v):
+            return f"[color={'@green' if v >= 0 else '@red'}]{v:+.2f}[/color]"
+        lines = [
+            tr("[b]Robot[/b]: {trades} · {wr}% won · P/L {pnl} · return {roi}", trades=trades(rb["trades"]),
+               wr=rb["winrate"], pnl=money(rb["pnl"]), roi=pc(rb["roi"])),
+            tr("[b]You[/b]: {trades} · {wr}% won · P/L {pnl} · return {roi}", trades=trades(me["trades"]),
+               wr=me["winrate"], pnl=money(me["pnl"]), roi=pc(me["roi"])),
+        ]
+        if c["copied"]:
+            lines.append(tr("Copied robot trades: {n} · same result {same} of {n} ({pct}%)", n=c["copied"], same=c["same"],
+                            pct=c["same_pct"]))
+            lines.append(tr("On those trades: robot {r} · you {m} per $ staked", r=pc(c["copied_robot"]["roi"]),
+                            m=pc(c["copied_me"]["roi"])))
+            if c["roi_gap"] < 0:
+                lines.append("[color=@muted]" + tr("Your copies did {gap} points worse: usually a late entry or a different "
+                                                   "price or payout. Longer expiries reduce this.", gap=f"{abs(c['roi_gap']):.1f}")
+                             + "[/color]")
+        if c["own"]["trades"]:
+            o = c["own"]
+            lines.append(tr("Your own trades: {trades} · {wr}% won · return {roi}", trades=trades(o["trades"]),
+                            wr=o["winrate"], roi=pc(o["roi"])))
+        n = min(rb["trades"], me["trades"])
+        if n < 30:
+            lines.append("[color=@muted]" + tr("Too few trades to tell who is better (fewer than 30 each).") + "[/color]")
+        else:
+            better = tr("The robot") if rb["roi"] > me["roi"] else tr("You")
+            lines.append("[b]" + tr("{who} did better so far, by {gap} points of return.", who=better,
+                                    gap=f"{abs(rb['roi'] - me['roi']):.1f}") + "[/b]")
+        self.h_compare = "\n".join(lines)
+
+    def _save_manual(self):
+        self.manual = self.manual[-500:]
+        self.store.put("manual", v=self.manual)
+        self._compare_ui()
+
+    def manual_undo(self):
+        if self.manual:
+            self.manual.pop()
+            self._save_manual()
+
+    def manual_record(self):
+        """Pick what to record: a recent robot trade you copied, or a trade of your own."""
+        sv, lst = self._list()
+        pop = self._popup("Record my trade", sv)
+        done = {m.get("robot_ref") for m in self.manual}
+        own = make("ListItem", title=tr("A trade of my own"), subtitle=tr("Not copied from the robot"))
+        own.bind(on_release=lambda *_: (pop.dismiss(), self._manual_form(None)))
+        lst.add_widget(own)
+        recent = [t for t in reversed(self.robot.history[-30:]) if t.result in journal.RESULTS]
+        for t in recent[:12]:
+            key = journal.ref(t)
+            sub = (tr("Robot: {res} {pnl}", res=tr(t.result), pnl=f"{t.pnl:+.2f}") + " · " +
+                   time.strftime("%d/%m %H:%M", time.localtime(t.opened)) +
+                   (" · " + tr("recorded") if key in done else ""))
+            it = make("ListItem", title=f"{tr(t.direction)} {label_of(t.asset)}  ${t.stake:.2f}", subtitle=sub)
+            it.bind(on_release=lambda _i, t_=t: (pop.dismiss(), self._manual_form(t_)))
+            lst.add_widget(it)
+        pop.open()
+
+    def _manual_form(self, t):
+        """t = robot Trade you copied, or None for your own trade."""
+        box = BoxLayout(orientation="vertical", spacing=dp(12), padding=(0, dp(10), 0, 0))
+        choice = {"result": "WIN", "dir": t.direction if t else "CALL"}
+
+        def segment(title, options, key):
+            box.add_widget(Factory.Overline(text=tr(title)))
+            seg = Factory.Segmented()
+            for value, label in options:
+                b = Factory.Seg(text=tr(label), group=f"man_{key}", state="down" if choice[key] == value else "normal")
+                b.bind(on_release=lambda _b, v=value: choice.__setitem__(key, v))
+                seg.add_widget(b)
+            box.add_widget(seg)
+        asset = None
+        if t:
+            box.add_widget(Factory.Txt(text=self.th(tr("Your result for the robot's {dir} {asset} at {time}", dir=tr(t.direction),
+                                                       asset=label_of(t.asset),
+                                                       time=time.strftime("%H:%M", time.localtime(t.opened))), self.t),
+                                       font_size="13.5sp"))
+        else:
+            asset = make("Field", label=tr("ASSET"), value=label_of(self.symbols("pocket")[0]) if self.symbols("pocket") else "")
+            box.add_widget(asset)
+            segment("DIRECTION", [("CALL", "CALL"), ("PUT", "PUT")], "dir")
+        segment("RESULT", [("WIN", "WIN"), ("LOSS", "LOSS"), ("DRAW", "DRAW")], "result")
+        row = BoxLayout(size_hint_y=None, height=dp(76), spacing=dp(10))
+        base = float(self.settings.get("payout", 85))
+        stake = make("Field", label=tr("AMOUNT ($)"), value=f"{t.stake:g}" if t else self.r_amount)
+        pay = make("Field", label=tr("PAYOUT %"), value=f"{(t.payout * 100 if t and t.payout else base):g}")
+        row.add_widget(stake)
+        row.add_widget(pay)
+        box.add_widget(row)
+        box.add_widget(Factory.Widget())
+        btns = BoxLayout(size_hint_y=None, height=dp(52), spacing=dp(10))
+        cancel, save = Factory.SecondaryButton(text=tr("Cancel")), Factory.PrimaryButton(text=tr("Save"))
+        btns.add_widget(cancel)
+        btns.add_widget(save)
+        box.add_widget(btns)
+        pop = self._popup("Record my trade", box, size=(0.94, 0.74))
+        cancel.bind(on_release=lambda *_: pop.dismiss())
+
+        def ok(*_):
+            amount = self._num(stake.value, 0)
+            payout = min(100.0, self._num(pay.value, base)) / 100
+            if amount <= 0:
+                stake.value = ""
+                return
+            name = t.asset if t else (asset.value.strip() or "?")
+            self.manual.append(journal.entry(name, choice["dir"], amount, payout, choice["result"],
+                                             robot_ref=journal.ref(t) if t else None))
+            self._save_manual()
+            pop.dismiss()
+            self.status = tr("Trade recorded")
+        save.bind(on_release=ok)
+        pop.open()
 
     def reset_pocket_stats(self):
         self.tracker = engine.PocketTracker()

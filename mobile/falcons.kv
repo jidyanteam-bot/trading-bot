@@ -1049,6 +1049,25 @@ BoxLayout:
                             height: dp(120)
                     Card:
                         H2:
+                            text: tr('Robot vs my trades')
+                        Txt:
+                            text: app.th(app.h_compare, app.t)
+                            font_size: '13.5sp'
+                            line_height: 1.4
+                        BoxLayout:
+                            size_hint_y: None
+                            height: dp(52)
+                            spacing: dp(10)
+                            PrimaryButton:
+                                text: tr('Record my trade')
+                                on_release: app.manual_record()
+                            SecondaryButton:
+                                text: tr('Delete last')
+                                size_hint_x: .55
+                                disabled: not app.h_compare or app.h_compare.startswith(tr('Record the trades'))
+                                on_release: app.manual_undo()
+                    Card:
+                        H2:
                             text: tr('Pocket signal tracker')
                         Txt:
                             text: app.th(app.h_pocket, app.t)
