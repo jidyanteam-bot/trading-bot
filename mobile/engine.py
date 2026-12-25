@@ -11,9 +11,11 @@ import json
 import math
 import os
 import ssl
+import threading
 import time
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 NAN = float("nan")
 
@@ -390,19 +392,57 @@ def fetch_yahoo(symbol: str, tf: str, limit: int = 500) -> dict:
     return {k: v[-limit:] for k, v in out.items()}
 
 
-def fetch(symbol: str, tf: str, host: str, limit: int = 500) -> dict:
+def _fetch_raw(symbol: str, tf: str, host: str, limit: int) -> dict:
     return fetch_yahoo(symbol, tf, limit) if is_yahoo(symbol) else fetch_binance(symbol, tf, host, limit)
+
+
+# Closed candles only change when the next candle closes, so one download serves the
+# signals screen, the chart and the robot until then (and concurrent callers share it).
+_CACHE: dict = {}
+_CACHE_LOCK = threading.Lock()
+_KEY_LOCKS: dict = {}
+FETCH_POOL = ThreadPoolExecutor(max_workers=8)
+
+
+def fetch(symbol: str, tf: str, host: str, limit: int = 500) -> dict:
+    key = (symbol, tf, host)
+    with _CACHE_LOCK:
+        lock = _KEY_LOCKS.setdefault(key, threading.Lock())
+    with lock:
+        now = time.time()
+        hit = _CACHE.get(key)
+        if hit and hit[0] > now and hit[1] >= limit:
+            bars = hit[2]
+        else:
+            bars = _fetch_raw(symbol, tf, host, max(limit, hit[1] if hit else 0))
+            step = TF_SECONDS[tf]
+            boundary = (now // step + 1) * step                 # next candle close
+            fresh = bars["time"] and bars["time"][-1] >= boundary - 2 * step
+            expires = boundary + 1.5 if fresh else now + (15 if is_yahoo(symbol) else 4)
+            _CACHE[key] = (expires, max(limit, hit[1] if hit else 0), bars)
+    return {k: v[-limit:] for k, v in bars.items()}
+
+
+def prefetch(symbol: str, tf: str, host: str, limit: int = 500):
+    """Start a download in the background; .result() gives the bars."""
+    return FETCH_POOL.submit(fetch, symbol, tf, host, limit)
+
+
+def clear_cache() -> None:
+    with _CACHE_LOCK:
+        _CACHE.clear()
 
 
 # ======================================================== high-level analysis
 def analyze(symbol: str, market: str, mode: str, settings: dict) -> dict:
     pr = preset(market, mode)
     host = settings.get("data_host") or "data-api.binance.vision"
+    htf = prefetch(symbol, pr["htf"], host, 300) if pr["htf"] else None      # both downloads at once
     bars = fetch(symbol, pr["tf"], host)
     if len(bars["close"]) < 260:
         raise ValueError(f"only {len(bars['close'])} candles available")
     ind = compute(bars, pr["ind"])
-    bias = htf_bias(compute(fetch(symbol, pr["htf"], host, 300), pr["ind"])) if pr["htf"] else 0
+    bias = htf_bias(compute(htf.result(), pr["ind"])) if htf else 0
     sig = evaluate(ind, pr["strategy"], -1, bias)
     sig.update(symbol=symbol, market=market, mode=mode, tf=pr["tf"], bar_time=bars["time"][-1])
     notes = []

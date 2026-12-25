@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 import uuid
 
 import lab
@@ -135,12 +136,14 @@ class Runner:
         assets = {r.open.asset} if r.open else set()
         if r.running:
             assets |= set(r.cfg.watchlist if r.cfg.asset == "AUTO" else [r.cfg.asset])
-        sigs = {}
-        for a in sorted(assets):
+        def one(a):
             try:
-                sigs[a] = lab.analyze(a, r.cfg.method, r.cfg.mode, r.cfg.expiry_min, self.settings, self.models)
+                return lab.analyze(a, r.cfg.method, r.cfg.mode, r.cfg.expiry_min, self.settings, self.models)
             except Exception as e:  # network, parsing, …
-                sigs[a] = {"error": str(e)[:120]}
+                return {"error": str(e)[:120]}
+        names = sorted(assets)
+        with ThreadPoolExecutor(max_workers=max(1, min(6, len(names)))) as ex:     # all assets at once
+            sigs = dict(zip(names, ex.map(one, names)))
         events = r.step(sigs)
         errs = [f"{a}: {s['error']}" for a, s in sigs.items() if "error" in s]
         if errs and not events:

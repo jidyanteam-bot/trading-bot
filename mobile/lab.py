@@ -213,6 +213,7 @@ def analyze(symbol: str, method: str, mode: str, expiry_min: int, settings: dict
             models: dict | None = None, tf: str = "1m", keep: bool = False) -> dict:
     pr = engine.preset("pocket", mode)
     host = settings.get("data_host") or "data-api.binance.vision"
+    htf = engine.prefetch(symbol, pr["htf"], host, 300) if method == "ensemble" and pr["htf"] else None
     bars = engine.fetch(symbol, tf, host, 1000)
     if len(bars["close"]) < 300:
         raise ValueError(f"only {len(bars['close'])} candles available")
@@ -229,7 +230,7 @@ def analyze(symbol: str, method: str, mode: str, expiry_min: int, settings: dict
     last = len(ind["close"]) - 1
     s = signal_at(ind, method, pr["strategy"], last, model)
     if method == "ensemble" and s["side"] != "HOLD" and pr["htf"]:
-        bias = engine.htf_bias(engine.compute(engine.fetch(symbol, pr["htf"], host, 300), pr["ind"]))
+        bias = engine.htf_bias(engine.compute(htf.result(), pr["ind"]))
         if bias and bias != (1 if s["side"] == "BUY" else -1):
             s["side"], s["reasons"] = "HOLD", s["reasons"] + ["Blocked: higher timeframe disagrees"]
     s.update(symbol=symbol, method=method, tf=tf, horizon=horizon,

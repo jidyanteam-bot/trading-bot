@@ -6,6 +6,7 @@ The app never places real trades and stores no API keys.
 import os
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 
 from kivy.app import App
@@ -59,7 +60,7 @@ UNIVERSE = [  # symbol, label, group
 LABELS = {s: l for s, l, _ in UNIVERSE}
 R_TEST = "See how this indicator would have done on the last ~12 hours of 1-minute candles."
 APP_NAME = "TRADE FALCONS"
-APP_VERSION = "1.4.0"
+APP_VERSION = "1.4.1"
 WELCOME_KEY = "welcome_v2"     # bump to show the welcome screen again after an update          # keep in step with buildozer.spec
 
 
@@ -189,7 +190,7 @@ class SignalsApp(App):
         self._load_robot_form()
         self.models, self.last_sides, self.results = {}, {}, []
         self._event = None
-        self._chart_busy = False
+        self._chart_busy = self._chart_again = self._again = False
         self.ui = Builder.load_file(KV_FILE)
         self.sm = self.ui.ids.sm
         self.chart = self.ui.ids.chart
@@ -215,11 +216,11 @@ class SignalsApp(App):
         self._poll_state(force=True)
 
     def hide_splash(self):
-        """Fade the launch screen away once the first data is on screen (min 0.9 s, so it never flickers)."""
+        """Fade the launch screen away once the first data is on screen (min 0.5 s, so it never flickers)."""
         sp = self._splash
         if sp is None or getattr(sp, "_leaving", False):
             return
-        wait = 0.9 - (time.time() - self._t0)
+        wait = 0.5 - (time.time() - self._t0)
         if wait > 0:
             Clock.schedule_once(lambda dt: self.hide_splash(), wait)
             return
@@ -231,8 +232,8 @@ class SignalsApp(App):
             self._splash = None
             if not self.store.exists(WELCOME_KEY):
                 self._show_disclaimer()
-        Animation(zoom=1.08, d=0.5, t="out_quad").start(sp)
-        anim = Animation(opacity=0, d=0.5, t="in_quad")
+        Animation(zoom=1.08, d=0.4, t="out_quad").start(sp)
+        anim = Animation(opacity=0, d=0.4, t="in_quad")
         anim.bind(on_complete=gone)
         anim.start(sp)
 
@@ -350,17 +351,27 @@ class SignalsApp(App):
 
     def refresh(self):
         if self.busy:
+            self._again = True               # run once more with the newest settings when this scan ends
             return
-        self.busy = True
+        self.busy, self._again = True, False
         args = (self.market, self.mode, self.symbols(), dict(self.settings))
         threading.Thread(target=self._work, args=args, daemon=True).start()
 
     def _work(self, market, mode, syms, settings):
         results, alerts = [], []
         payout = float(settings["payout"]) / 100
-        for sym in syms:
+
+        def one(sym):
             try:
-                sig = engine.analyze(sym, market, mode, settings)
+                return engine.analyze(sym, market, mode, settings)
+            except Exception as e:
+                return e
+        with ThreadPoolExecutor(max_workers=max(1, min(6, len(syms)))) as ex:     # all symbols at once
+            fetched = list(ex.map(one, syms))
+        for sym, sig in zip(syms, fetched):
+            try:
+                if isinstance(sig, Exception):
+                    raise sig
                 if market == "pocket":
                     for g in self.tracker.grade(sym, sig["price"]):
                         alerts.append((f"{tr(g['result'])}: {sym} {tr(g['direction'])}",
@@ -383,7 +394,7 @@ class SignalsApp(App):
     def _done(self, market, mode, results, alerts):
         self.busy = False
         self.hide_splash()
-        if market != self.market or mode != self.mode:
+        if market != self.market or mode != self.mode or getattr(self, "_again", False):
             self.refresh()
             return
         self.results = results
@@ -485,6 +496,7 @@ class SignalsApp(App):
             self.r_test = tr("[color=@red]Enter an amount above 0.[/color]")
             return
         robot_runner.push_command(self.data_dir, "start", cfg=asdict(cfg), settings=dict(self.settings))
+        self._start_pending = time.time() + 20
         self.r_running, self.r_trade_text = True, tr("Starting the background robot…")
         self._ensure_runner()
         if IS_ANDROID and not self.store.exists("battery_asked"):
@@ -492,6 +504,7 @@ class SignalsApp(App):
             Clock.schedule_once(lambda dt: self.request_battery_exemption(), 1.5)
 
     def robot_stop(self):
+        self._start_pending = 0
         robot_runner.push_command(self.data_dir, "stop")
         self.r_trade_text = tr("Stopping…")
         self._ensure_runner()
@@ -576,7 +589,10 @@ class SignalsApp(App):
 
     def _robot_ui(self):
         r = self.robot
-        self.r_running = r.running or r.open is not None
+        if r.running or r.open is not None:
+            self._start_pending = 0
+        # a pressed Start counts as running until the background robot picks the command up
+        self.r_running = r.running or r.open is not None or time.time() < getattr(self, "_start_pending", 0)
         self.r_balance = f"{r.equity():,.2f}"
         pnl = r.session_pnl
         if r.running or r.session_trades:
@@ -630,13 +646,21 @@ class SignalsApp(App):
                          n=tr("1 asset") if len(assets) == 1 else tr("{n} assets", n=len(assets)))
         settings = dict(self.settings)
 
+        def test_one(a):
+            try:
+                s = lab.analyze(a, cfg.method, cfg.mode, cfg.expiry_min, settings, self.models, keep=True)
+                return lab.binary_backtest(s["ind"], cfg.method, s["cfg"], s["horizon"], cfg.payout, model=s.get("model"))
+            except Exception as e:
+                return e
+
         def work():
             lines, W, N = [], 0, 0
-            for a in assets:
+            with ThreadPoolExecutor(max_workers=max(1, min(6, len(assets)))) as ex:
+                results = list(ex.map(test_one, assets))
+            for a, res in zip(assets, results):
                 try:
-                    s = lab.analyze(a, cfg.method, cfg.mode, cfg.expiry_min, settings, self.models, keep=True)
-                    res = lab.binary_backtest(s["ind"], cfg.method, s["cfg"], s["horizon"], cfg.payout,
-                                              model=s.get("model"))
+                    if isinstance(res, Exception):
+                        raise res
                     W, N = W + res["wins"], N + res["trades"]
                     extra = tr(" (unseen candles only)") if cfg.method == "ai" else ""
                     lines.append(tr("{asset}: {trades}, {wr}% won{extra}", asset=label_of(a), trades=trades(res['trades']),
@@ -665,10 +689,15 @@ class SignalsApp(App):
         self.c_tf = tf
         self.load_chart()
 
+    def _chart_key(self):
+        return self.c_symbol, self.c_method, self.c_tf, self.r_mode, int(self.r_expiry)
+
     def load_chart(self):
         if self._chart_busy:
+            self._chart_again = True         # reload with the new choice as soon as this one ends
             return
-        self._chart_busy = True
+        self._chart_busy, self._chart_again = True, False
+        key = self._chart_key()
         sym, method, tf, settings = self.c_symbol, self.c_method, self.c_tf, dict(self.settings)
         self.chart.message = tr("Loading {asset} {tf}…", asset=label_of(sym), tf=tf)
         expiry = int(self.r_expiry) if method == "ai" else 3
@@ -680,22 +709,26 @@ class SignalsApp(App):
                 marks = lab.history_markers(s["ind"], method, s["cfg"], first, s.get("model"))
                 res = lab.binary_backtest(s["ind"], method, s["cfg"], s["horizon"],
                                           float(settings["payout"]) / 100, model=s.get("model"))
-                Clock.schedule_once(lambda dt: self._chart_done(sym, s, marks, res))
+                Clock.schedule_once(lambda dt: self._chart_done(key, s, marks, res))
             except Exception as e:
                 msg = str(e)[:100]
-                Clock.schedule_once(lambda dt: self._chart_error(msg))
+                Clock.schedule_once(lambda dt: self._chart_error(key, msg))
         threading.Thread(target=work, daemon=True).start()
 
-    def _chart_error(self, msg):
+    def _chart_error(self, key, msg):
         self._chart_busy = False
+        if key != self._chart_key() or self._chart_again:
+            self.load_chart()
+            return
         self.chart.bars = None
         self.chart.message = tr("Could not load chart: {err}", err=msg)
 
-    def _chart_done(self, sym, s, marks, res):
+    def _chart_done(self, key, s, marks, res):
         self._chart_busy = False
-        if sym != self.c_symbol:
+        if key != self._chart_key() or self._chart_again:
             self.load_chart()
             return
+        sym = key[0]
         self.chart.ind, self.chart.markers = s["ind"], marks
         t = self.robot.open
         self.chart.entry = t.entry if (t and t.asset == sym) else 0
